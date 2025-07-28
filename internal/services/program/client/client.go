@@ -26,7 +26,6 @@ import (
 
 	"github.com/nats-io/nats.go"
 	"github.com/rangertaha/hxe/internal/log"
-	"github.com/rangertaha/hxe/internal/services/program/models"
 	"github.com/rs/zerolog"
 )
 
@@ -36,43 +35,81 @@ type Client struct {
 	log zerolog.Logger
 }
 
-type Request struct {
-	Program *models.Program `json:"service"`
-}
-
-type Response struct {
-	Status   error             `json:"status"`
-	Programs []*models.Program `json:"programs"`
-}
-
 func New(nc *nats.Conn) *Client {
 	return &Client{nc: nc, log: log.With().Logger()}
 }
 
 // List all services
 func (c *Client) List() (resp *Response, err error) {
+	return c.request("list", []byte("{}"))
+}
 
-	msg, err := c.nc.Request("program.list", []byte("{}"), 5*time.Second)
+// Get a service
+func (c *Client) Get(id []byte) (resp *Response, err error) {
+	if id, err = mkIdRequest(id); err != nil {
+		return nil, err
+	}
+	return c.request("get", id)
+}
+
+// Create a service
+func (c *Client) Create(file []byte) (resp *Response, err error) {
+	return c.request("create", file)
+}
+
+// Update a service
+func (c *Client) Update(file []byte) (resp *Response, err error) {
+	return c.request("update", file)
+}
+
+// Delete a service
+func (c *Client) Delete(id []byte) (resp *Response, err error) {
+	if id, err = mkIdRequest(id); err != nil {
+		return nil, err
+	}
+	return c.request("delete", id)
+}
+
+// Start a service
+func (c *Client) Start(id []byte) (resp *Response, err error) {
+	if id, err = mkIdRequest(id); err != nil {
+		return nil, err
+	}
+	return c.request("start", id)
+}
+
+// Stop a service
+func (c *Client) Stop(id []byte) (resp *Response, err error) {
+	if id, err = mkIdRequest(id); err != nil {
+		return nil, err
+	}
+	return c.request("stop", id)
+}
+
+// Restart a service
+func (c *Client) Restart(id []byte) (resp *Response, err error) {
+	if id, err = mkIdRequest(id); err != nil {
+		return nil, err
+	}
+	return c.request("restart", id)
+}
+
+func (c *Client) request(method string, file []byte) (resp *Response, err error) {
+	c.log.Debug().Msgf("requesting program.%s: %s", method, string(file))
+	msg, err := c.nc.Request(fmt.Sprintf("program.%s", method), file, 5*time.Second)
 	if err != nil {
-		errMsg := fmt.Sprintf("%s: failed to request program.list", c.nc.ConnectedUrl())
+		errMsg := fmt.Sprintf("%s: failed to request program.%s", c.nc.ConnectedUrl(), method)
 		c.log.Error().Err(err).Str("url", c.nc.ConnectedUrl()).Msg(errMsg)
 		return nil, errors.New(errMsg)
 	}
-	c.log.Debug().Msgf("programs.list response: %s", string(msg.Data))
+	c.log.Debug().Msgf("programs.%s response: %s", method, string(msg.Data))
 
 	resp = &Response{}
 	err = json.Unmarshal(msg.Data, resp)
 	if err != nil {
-		errMsg := "failed to unmarshal programs.program.list response"
+		errMsg := fmt.Sprintf("failed to unmarshal programs.%s response", method)
 		c.log.Error().Err(err).Msg(errMsg)
 		return nil, errors.New(errMsg)
 	}
 	return resp, nil
-}
-
-// Print formats and prints the list of programs in table format
-func (s *Response) Print() {
-	for _, program := range s.Programs {
-		fmt.Printf("Program: %s\n", program.Name)
-	}
 }

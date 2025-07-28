@@ -1,15 +1,62 @@
 package models
 
 import (
+	"fmt"
+
 	"github.com/rangertaha/hxe/internal/db"
 	"github.com/rangertaha/hxe/internal/log"
 )
 
+// Common status codes and messages
+var (
+	StatusOK             = &Status{Code: 200, Message: "OK"}                  // Operation completed successfully
+	StatusCreated        = &Status{Code: 201, Message: "Created"}             // Resource created successfully
+	StatusBadRequest     = &Status{Code: 400, Message: "invalid request"}     // Invalid request parameters
+	StatusUnauthorized   = &Status{Code: 401, Message: "unauthorized"}        // Authentication required
+	StatusForbidden      = &Status{Code: 403, Message: "forbidden"}           // Permission denied
+	StatusNotFound       = &Status{Code: 404, Message: "not found"}           // Resource not found
+	StatusConflict       = &Status{Code: 409, Message: "conflict"}            // Resource conflict
+	StatusInternalError  = &Status{Code: 500, Message: "internal error"}      // Internal server error
+	StatusNotImplemented = &Status{Code: 501, Message: "not implemented"}     // Operation not implemented
+	StatusUnavailable    = &Status{Code: 503, Message: "service unavailable"} // Service unavailable
+
+	// CRUD operation status messages
+	StatusCreateSuccess = &Status{Code: 201, Message: "created successfully"}
+	StatusReadSuccess   = &Status{Code: 200, Message: "retrieved successfully"}
+	StatusUpdateSuccess = &Status{Code: 200, Message: "updated successfully"}
+	StatusDeleteSuccess = &Status{Code: 200, Message: "deleted successfully"}
+
+	// preexistings
+	StatusExists  = &Status{Code: 409, Message: "already exists"}
+	StatusDeleted = &Status{Code: 404, Message: "already deleted"}
+
+	StatusCreateFailed = &Status{Code: 500, Message: "failed to create"}
+	StatusReadFailed   = &Status{Code: 500, Message: "failed to retrieve"}
+	StatusUpdateFailed = &Status{Code: 500, Message: "failed to update"}
+	StatusDeleteFailed = &Status{Code: 500, Message: "failed to delete"}
+
+	// Processs status messages
+	StatusRunning   = &Status{Code: 200, Message: "running"}
+	StatusStopped   = &Status{Code: 200, Message: "stopped"}
+	StatusFailed    = &Status{Code: 500, Message: "failed"}
+	StatusKilled    = &Status{Code: 200, Message: "killed"}
+	StatusRestarted = &Status{Code: 200, Message: "restarted"}
+)
+
+type Status struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+func (s *Status) String() string {
+	return fmt.Sprintf("Status: %d, Message: %s", s.Code, s.Message)
+}
 
 func AutoMigrate() (err error) {
 	// Auto migrate models
 	if err = db.AutoMigrate(
 		Program{},
+		Process{},
 	); err != nil {
 		log.Fatal().Err(err).Msg("failed to migrate models")
 	}
@@ -25,10 +72,10 @@ func Seed() (err error) {
 			Desc:     "PostgreSQL database server",
 			Path:     "/usr/lib/postgresql/14/bin/postgres",
 			User:     "postgres",
-			Group:    "postgres", 
+			Group:    "postgres",
 			Dir:      "/var/lib/postgresql/14/main",
 			Args:     []string{"-D", "/var/lib/postgresql/14/main"},
-			Env:      []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
+			Env:      map[string]string{"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
 			PreExec:  "mkdir -p /var/run/postgresql",
 			Exec:     "/usr/lib/postgresql/14/bin/postgres",
 			PostExec: "rm -f /var/run/postgresql/14-main.pid",
@@ -42,7 +89,7 @@ func Seed() (err error) {
 			Group:    "mongodb",
 			Dir:      "/var/lib/mongodb",
 			Args:     []string{"--config", "/etc/mongodb.conf"},
-			Env:      []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
+			Env:      map[string]string{"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
 			PreExec:  "mkdir -p /var/run/mongodb",
 			Exec:     "/usr/bin/mongod",
 			PostExec: "rm -f /var/run/mongodb.pid",
@@ -56,7 +103,7 @@ func Seed() (err error) {
 			Group:    "mysql",
 			Dir:      "/var/lib/mysql",
 			Args:     []string{"--defaults-file=/etc/mysql/my.cnf"},
-			Env:      []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
+			Env:      map[string]string{"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
 			PreExec:  "mkdir -p /var/run/mysqld",
 			Exec:     "/usr/sbin/mysqld",
 			PostExec: "rm -f /var/run/mysqld/mysqld.pid",
@@ -70,7 +117,7 @@ func Seed() (err error) {
 			Group:    "www-data",
 			Dir:      "/etc/apache2",
 			Args:     []string{"-DFOREGROUND"},
-			Env:      []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
+			Env:      map[string]string{"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
 			PreExec:  "mkdir -p /var/run/apache2",
 			Exec:     "/usr/sbin/apache2",
 			PostExec: "rm -f /var/run/apache2/apache2.pid",
@@ -84,7 +131,7 @@ func Seed() (err error) {
 			Group:    "elasticsearch",
 			Dir:      "/usr/share/elasticsearch",
 			Args:     []string{"-p", "/var/run/elasticsearch/elasticsearch.pid"},
-			Env:      []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
+			Env:      map[string]string{"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
 			PreExec:  "mkdir -p /var/run/elasticsearch",
 			Exec:     "/usr/share/elasticsearch/bin/elasticsearch",
 			PostExec: "rm -f /var/run/elasticsearch/elasticsearch.pid",
@@ -98,7 +145,7 @@ func Seed() (err error) {
 			Group:    "rabbitmq",
 			Dir:      "/var/lib/rabbitmq",
 			Args:     []string{},
-			Env:      []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
+			Env:      map[string]string{"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
 			PreExec:  "mkdir -p /var/run/rabbitmq",
 			Exec:     "/usr/sbin/rabbitmq-server",
 			PostExec: "rm -f /var/run/rabbitmq/pid",
@@ -112,7 +159,7 @@ func Seed() (err error) {
 			Group:    "memcache",
 			Dir:      "/var/run/memcached",
 			Args:     []string{"-m", "64", "-p", "11211", "-u", "memcache", "-l", "127.0.0.1"},
-			Env:      []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
+			Env:      map[string]string{"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
 			PreExec:  "mkdir -p /var/run/memcached",
 			Exec:     "/usr/bin/memcached",
 			PostExec: "rm -f /var/run/memcached/memcached.pid",
@@ -126,7 +173,7 @@ func Seed() (err error) {
 			Group:    "prometheus",
 			Dir:      "/etc/prometheus",
 			Args:     []string{"--config.file=/etc/prometheus/prometheus.yml"},
-			Env:      []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
+			Env:      map[string]string{"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
 			PreExec:  "mkdir -p /var/run/prometheus",
 			Exec:     "/usr/local/bin/prometheus",
 			PostExec: "rm -f /var/run/prometheus/prometheus.pid",
@@ -140,7 +187,7 @@ func Seed() (err error) {
 			Group:    "grafana",
 			Dir:      "/usr/share/grafana",
 			Args:     []string{"--config", "/etc/grafana/grafana.ini"},
-			Env:      []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
+			Env:      map[string]string{"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
 			PreExec:  "mkdir -p /var/run/grafana",
 			Exec:     "/usr/sbin/grafana-server",
 			PostExec: "rm -f /var/run/grafana/grafana-server.pid",
@@ -154,7 +201,7 @@ func Seed() (err error) {
 			Group:    "jenkins",
 			Dir:      "/var/lib/jenkins",
 			Args:     []string{"-jar", "/usr/share/jenkins/jenkins.war"},
-			Env:      []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
+			Env:      map[string]string{"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
 			PreExec:  "mkdir -p /var/run/jenkins",
 			Exec:     "/usr/bin/java",
 			PostExec: "rm -f /var/run/jenkins/jenkins.pid",
@@ -168,7 +215,7 @@ func Seed() (err error) {
 			Group:    "www-data",
 			Dir:      "/etc/nginx",
 			Args:     []string{"-g", "daemon off;"},
-			Env:      []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
+			Env:      map[string]string{"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
 			PreExec:  "mkdir -p /var/log/nginx",
 			Exec:     "/usr/sbin/nginx",
 			PostExec: "rm -f /var/run/nginx.pid",
@@ -182,12 +229,24 @@ func Seed() (err error) {
 			Group:    "redis",
 			Dir:      "/etc/redis",
 			Args:     []string{"/etc/redis/redis.conf"},
-			Env:      []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
+			Env:      map[string]string{"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
 			PreExec:  "sysctl vm.overcommit_memory=1",
 			Exec:     "/usr/local/bin/redis-server",
 			PostExec: "rm -f /var/run/redis_*.pid",
 			Enabled:  true,
 		},
+	}
+	// Check if programs already exist
+	var count int64
+	if err := db.DB.Model(&Program{}).Count(&count).Error; err != nil {
+		log.Error().Err(err).Msg("failed to count existing programs")
+		return err
+	}
+
+	// Skip seeding if programs already exist
+	if count > 0 {
+		log.Info().Msg("programs already seeded, skipping")
+		return nil
 	}
 
 	result := db.DB.Create(&programs)

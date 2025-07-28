@@ -31,13 +31,14 @@ import (
 	"github.com/rs/zerolog"
 )
 
-type Crud interface {
-	List(*models.Program) ([]*models.Program, error)
-}
+// type Crud interface {
+// 	List(*models.Program) ([]*models.Program, error)
+// }
 
 type Microservice struct {
 	service micro.Service
 	log     zerolog.Logger
+	crud    *models.Crud
 }
 
 func NewMicroservice(nc *nats.Conn) *Microservice {
@@ -55,6 +56,7 @@ func NewMicroservice(nc *nats.Conn) *Microservice {
 	return &Microservice{
 		service: svc,
 		log:     log.With().Str("service", "program").Logger(),
+		crud:    models.NewCrud(db.DB),
 	}
 }
 
@@ -66,9 +68,9 @@ func (s *Microservice) Init() (err error) {
 	svc.AddEndpoint("create", JSONHandler(s.Create))
 	svc.AddEndpoint("update", JSONHandler(s.Update))
 	svc.AddEndpoint("delete", JSONHandler(s.Delete))
-	// svc.AddEndpoint("start", JSONHandler(e.Start))
-	// svc.AddEndpoint("stop", JSONHandler(e.Stop))
-	// svc.AddEndpoint("restart", JSONHandler(e.Restart))
+	svc.AddEndpoint("start", JSONHandler(s.Start))
+	svc.AddEndpoint("stop", JSONHandler(s.Stop))
+	svc.AddEndpoint("restart", JSONHandler(s.Restart))
 	// svc.AddEndpoint("status", JSONHandler(e.Status))
 	// svc.AddEndpoint("log", JSONHandler(e.Log))
 	// svc.AddEndpoint("shell", JSONHandler(e.Shell))
@@ -84,34 +86,84 @@ func (s *Microservice) Init() (err error) {
 
 // List all services
 func (s *Microservice) List(req *pc.Request) (res *pc.Response) {
-	progs := []*models.Program{}
-	db.DB.Find(&progs)
-	return &pc.Response{Programs: progs}
+
+	progs, status := s.crud.List(req.Program)
+	return &pc.Response{Programs: progs, Status: status}
 }
 
 // Get a service by ID
 func (s *Microservice) Get(req *pc.Request) (res *pc.Response) {
-	progs := []*models.Program{}
-	db.DB.Find(&progs, "id = ?", req.Program.ID)
-	return &pc.Response{Programs: progs}
+	if req.Program == nil {
+		return &pc.Response{Status: models.StatusBadRequest}
+	}
+	prog, status := s.crud.Get(req.Program)
+	return &pc.Response{Programs: []*models.Program{prog}, Status: status}
+
+	// progs := []*models.Program{req.Program}
+	// status := pc.StatusOK
+	// if req.Program == nil || req.Program.ID == 0 {
+	// 	return &pc.Response{Programs: progs, Status: pc.StatusBadRequest}
+	// }
+
+	// if req.Program.ID != 0 {
+	// 	results := db.DB.Find(&progs, "id = ?", req.Program.ID).Preload("Processes")
+	// 	if results.Error != nil {
+	// 		status = pc.StatusReadFailed
+	// 	}
+	// 	return &pc.Response{Programs: progs, Status: status}
+	// }
+	// return &pc.Response{Programs: progs, Status: pc.StatusNotFound}
 }
 
 // Create a new service
 func (s *Microservice) Create(req *pc.Request) (res *pc.Response) {
-	db.DB.Create(req.Program)
-	return &pc.Response{Programs: []*models.Program{req.Program}}
+	if req.Program == nil {
+		return &pc.Response{Status: models.StatusBadRequest}
+	}
+	prog, status := s.crud.Create(req.Program)
+	return &pc.Response{Programs: []*models.Program{prog}, Status: status}
 }
 
 // Update a service
 func (s *Microservice) Update(req *pc.Request) (res *pc.Response) {
-	db.DB.Save(req.Program)
-	return &pc.Response{Programs: []*models.Program{req.Program}}
+	if req.Program == nil {
+		return &pc.Response{Status: models.StatusBadRequest}
+	}
+	prog, status := s.crud.Update(req.Program)
+	return &pc.Response{Programs: []*models.Program{prog}, Status: status}
 }
 
 // Delete a service
 func (s *Microservice) Delete(req *pc.Request) (res *pc.Response) {
-	db.DB.Delete(req.Program)
-	return &pc.Response{Programs: []*models.Program{req.Program}}
+	if req.Program == nil {
+		return &pc.Response{Status: models.StatusBadRequest}
+	}
+	prog, status := s.crud.Delete(req.Program)
+	return &pc.Response{Programs: []*models.Program{prog}, Status: status}
+}
+
+func (s *Microservice) Start(req *pc.Request) (res *pc.Response) {
+	if req.Program == nil {
+		return &pc.Response{Status: models.StatusBadRequest}
+	}
+	prog, status := s.crud.Start(req.Program)
+	return &pc.Response{Programs: []*models.Program{prog}, Status: status}
+}
+
+func (s *Microservice) Stop(req *pc.Request) (res *pc.Response) {
+	if req.Program == nil {
+		return &pc.Response{Status: models.StatusBadRequest}
+	}
+	prog, status := s.crud.Stop(req.Program)
+	return &pc.Response{Programs: []*models.Program{prog}, Status: status}
+}
+
+func (s *Microservice) Restart(req *pc.Request) (res *pc.Response) {
+	if req.Program == nil {
+		return &pc.Response{Status: models.StatusBadRequest}
+	}
+	prog, status := s.crud.Restart(req.Program)
+	return &pc.Response{Programs: []*models.Program{prog}, Status: status}
 }
 
 // // Start a service

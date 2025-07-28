@@ -47,7 +47,7 @@ func init() {
 	// }
 
 	Logger = zerolog.New(output).
-		Level(zerolog.DebugLevel).
+		Level(zerolog.PanicLevel).
 		With().
 		Timestamp().
 		Logger()
@@ -85,6 +85,14 @@ func GetLevel(level string) zerolog.Level {
 		"trace": zerolog.TraceLevel,
 	}
 	return LEVELS[level]
+}
+
+func IsDebug() bool {
+	return Logger.GetLevel() == zerolog.DebugLevel
+}
+
+func IsTrace() bool {
+	return Logger.GetLevel() == zerolog.TraceLevel
 }
 
 func SetGlobalLevel(level zerolog.Level) {
