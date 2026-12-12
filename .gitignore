@@ -12,3 +12,11 @@ desktop/src-tauri/node_modules
 .env
 .env.local
 .cursor
+
+# Build output
+bin/
+
+# Local notes
+plans/
+PLAN.md
+*.plan.md
