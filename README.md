@@ -105,7 +105,7 @@ go test ./...
 
 ## TODO
 
-* Move the `start`, `stop`, `restart`, `reload`, `enable` and `disable` commands to the new NATS client (`cmd/hxe` doesn't build until this is done)
+* Add `reload`, `enable` and `disable` commands (the server has no endpoints for them yet)
 * Run and supervise the processes (the `start`, `stop` and `restart` endpoints only set `autostart` for now)
 * Program logs (`tail`) and shell
 * Desktop and terminal UI

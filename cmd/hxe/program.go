@@ -75,7 +75,6 @@ var programCmd *cli.Command = &cli.Command{
 		},
 		&cli.StringFlag{
 			Name:        "password",
-			Aliases:     []string{"p"},
 			Value:       "",
 			Hidden:      false,
 			Usage:       "Password for authentication",
@@ -239,114 +238,43 @@ var programCmd *cli.Command = &cli.Command{
 
 		{
 			Name:        "start",
-			Usage:       "Start a service",
-			Description: `Start a service by name.`,
+			Usage:       "Start a program",
+			Description: `Start a program by ID.`,
 			Action: func(ctx context.Context, cmd *cli.Command) error {
-				// hxeClient := client.NewClient(serverURL, username, password)
-				// if hxeClient, err = hxeClient.Login(); err != nil {
-				// 	return err
-				// }
-				res, err := hxeClient.Service.Start(cmd.Args().First())
+				response, err := hxeClient.Programs.Start([]byte(cmd.Args().First()))
 				if err != nil {
-					return fmt.Errorf("failed to run command: %w", err)
+					return fmt.Errorf("failed to start program: %w", err)
 				}
-				hxeClient.Service.Print(res)
 
+				response.DetailPrint()
 				return nil
 			},
 		},
 		{
 			Name:        "stop",
-			Usage:       "Stop a service",
-			Description: `Stop a service by name.`,
+			Usage:       "Stop a program",
+			Description: `Stop a program by ID.`,
 			Action: func(ctx context.Context, cmd *cli.Command) error {
-				// hxeClient := client.NewClient(serverURL, username, password)
-				// if hxeClient, err = hxeClient.Login(); err != nil {
-				// 	return err
-				// }
-
-				progs, err := hxeClient.Service.Stop(cmd.Args().First())
+				response, err := hxeClient.Programs.Stop([]byte(cmd.Args().First()))
 				if err != nil {
-					return fmt.Errorf("failed to run command: %w", err)
+					return fmt.Errorf("failed to stop program: %w", err)
 				}
-				hxeClient.Service.Print(progs)
+
+				response.DetailPrint()
 				return nil
 			},
 		},
 		{
 			Name:        "restart",
-			Usage:       "Restart a service",
-			Description: `Restart a service by name.`,
+			Usage:       "Restart a program",
+			Description: `Restart a program by ID.`,
 			Action: func(ctx context.Context, cmd *cli.Command) error {
-				// hxeClient := client.NewClient(serverURL, username, password)
-				// if hxeClient, err = hxeClient.Login(); err != nil {
-				// 	return err
-				// }
-
-				progs, err := hxeClient.Service.Restart(cmd.Args().First())
+				response, err := hxeClient.Programs.Restart([]byte(cmd.Args().First()))
 				if err != nil {
-					return fmt.Errorf("failed to run command: %w", err)
-				}
-				hxeClient.Service.Print(progs)
-				return nil
-			},
-		},
-
-		{
-			Name:        "reload",
-			Usage:       "Reload configuration",
-			Description: `Reload the configuration without restarting services.`,
-			Action: func(ctx context.Context, cmd *cli.Command) error {
-				// hxeClient := client.NewClient(serverURL, username, password)
-				// if hxeClient, err = hxeClient.Login(); err != nil {
-				// 	return err
-				// }
-
-				prog, err := hxeClient.Service.Reload(cmd.Args().First())
-				if err != nil {
-					return fmt.Errorf("failed to run command: %w", err)
+					return fmt.Errorf("failed to restart program: %w", err)
 				}
 
-				hxeClient.Service.Print(prog)
-				return nil
-			},
-		},
-		{
-			Name:        "enable",
-			Usage:       "Enable a service",
-			Description: `Enable a service to start automatically.`,
-			Action: func(ctx context.Context, cmd *cli.Command) error {
-				hxeClient := client.NewClient(serverURL, username, password)
-				if hxeClient, err = hxeClient.Login(); err != nil {
-					return err
-				}
-
-				prog, err := hxeClient.Service.Enable(cmd.Args().First())
-				if err != nil {
-					return fmt.Errorf("failed to run command: %w", err)
-				}
-
-				hxeClient.Service.Print(prog)
-
-				return nil
-			},
-		},
-		{
-			Name:        "disable",
-			Usage:       "Disable a service",
-			Description: `Disable a service from starting automatically.`,
-			Action: func(ctx context.Context, cmd *cli.Command) error {
-				// hxeClient := client.NewClient(serverURL, username, password)
-				// if hxeClient, err = hxeClient.Login(); err != nil {
-				// 	return err
-				// }
-
-				prog, err := hxeClient.Service.Disable(cmd.Args().First())
-				if err != nil {
-					return fmt.Errorf("failed to run command: %w", err)
-				}
-
-				hxeClient.Service.Print(prog)
+				response.DetailPrint()
 				return nil
 			},
 		},
