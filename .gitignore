@@ -20,3 +20,6 @@ bin/
 plans/
 PLAN.md
 *.plan.md
+
+# Local database
+test.db
