@@ -1,115 +1,147 @@
 # HXE
 
-[![License](https://img.shields.io/badge/License-GPLv3+-green.svg)](LICENSE)
+[![CI](https://github.com/rangertaha/hxe/actions/workflows/ci.yml/badge.svg)](https://github.com/rangertaha/hxe/actions/workflows/ci.yml)
+[![Coverage](https://img.shields.io/endpoint?url=https://rangertaha.github.io/hxe/coverage.json)](https://github.com/rangertaha/hxe/actions/workflows/docs.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/rangertaha/hxe.svg)](https://pkg.go.dev/github.com/rangertaha/hxe)
+[![Go Version](https://img.shields.io/github/go-mod/go-version/rangertaha/hxe)](go.mod)
+[![Docs](https://img.shields.io/badge/docs-rangertaha.github.io%2Fhxe-blue)](https://rangertaha.github.io/hxe/)
+[![License](https://img.shields.io/github/license/rangertaha/hxe)](LICENSE)
 
-HXE (Host eXecution Engine) is a process manager for long running services and short lived tasks on a host.
+HXE (Host eXecution Engine) runs and supervises programs on a host, long running services and short
+lived tasks. It's inspired by [Supervisord](http://supervisord.org/), [PM2](https://pm2.keymetrics.io/),
+[Pueue](https://github.com/Nukesor/pueue) and [systemd](https://systemd.io/).
 
-It's inspired by [Supervisord](http://supervisord.org/), [PM2](https://pm2.keymetrics.io/),
-[Pueue](https://crates.io/crates/pueue) and [systemd](https://systemd.io/). The server embeds
-[NATS](https://nats.io/) for messaging and keeps program definitions in SQLite with [GORM](https://gorm.io/).
-Programs are defined in HCL files and managed with the `hxe` CLI.
+* Programs defined in HCL files and kept in SQLite
+* Start, stop, restart, retries, and preExec/postExec hooks
+* Send text to a program's stdin and stream its stdout/stderr
+* Programs keep running when the server stops or crashes, and the server reattaches when it's back
+* Live CPU, memory and uptime per program, and a Prometheus `/metrics` endpoint
+* `hxe top`, a terminal UI with live metrics, logs and controls
+* `hxe mcp`, an MCP server so AI agents can manage programs like the CLI does
 
-This is an early version and is being reworked. Right now the server stores and serves program
-definitions; running the processes is not done yet (see TODO).
+The server embeds [NATS](https://nats.io/). The CLI, `hxe top` and `hxe mcp` all talk to it over NATS.
+
+![hxe top](docs/src/images/top.png)
 
 ## Requirements
 
-* [Go](https://go.dev/doc/install) 1.23 or later
-* A C compiler, for [go-sqlite3](https://github.com/mattn/go-sqlite3)
+* Linux or macOS. CPU and memory metrics are Linux only.
+* [Go](https://go.dev/doc/install) 1.26 or later, to build from source
 
-## Build
+## Installation
+
+Download a binary, `.deb` or `.rpm` from the [releases](https://github.com/rangertaha/hxe/releases), or
+install it with Go
+
+```bash
+go install github.com/rangertaha/hxe/cmd/hxe@latest
+```
+
+or build it
 
 ```bash
 git clone https://github.com/rangertaha/hxe.git
 cd hxe
-go build -o bin/hxe ./cmd/hxe
+make build   # build/hxe
 ```
 
 ## Usage
 
-Start the server
+Start the server, then add the demo programs and start a few
 
 ```bash
-hxe server
-hxe server --config /path/to/agent.hcl
-```
-
-Add programs from an HCL file, then list them
-
-```bash
-hxe program create examples/configs/programs.hcl
+hxe server &
+hxe program create examples/configs/demo.hcl
+hxe program start ticker echo flaky
 hxe program list
 ```
 
-Program commands (`program` can be shortened to `p` or `prog`)
+Read and follow a program's output, and send it input
 
 ```bash
-hxe program list                     # all programs and their status
-hxe program get <id>                 # one program
-hxe program create <file.hcl>        # add the programs in a file
-hxe program update <file.hcl>        # update them
-hxe program delete <id>
+hxe program logs -f ticker
+hxe program send echo hello
+```
+
+Other program commands (`program` can be shortened to `p` or `prog`). They take an ID or a name.
+
+```bash
+hxe program get ticker
+hxe program stop ticker
+hxe program restart ticker
+hxe program update examples/configs/demo.hcl
+hxe program delete ticker
+hxe program events          # state changes as they happen
+hxe program stats           # request counts and latency
+```
+
+Open the terminal UI
+
+```bash
+hxe top
+```
+
+Let an AI agent manage programs over MCP, for example with Claude Code
+
+```bash
+claude mcp add hxe -- hxe mcp
 ```
 
 Use `--debug` on any command for debug logs.
 
 ## Configuration
 
-On first run the server writes a default config and database to your user config directory
-(`~/.config/hxe/agent.hcl` and `agent.db` on Linux). The server listens on port 3143.
+On first run the server writes `agent.hcl` to your user config directory (`~/.config/hxe` on Linux).
+The database and program data are kept next to it.
 
 ```hcl
 server "hxe" {
-  host = "0.0.0.0"
-  port = 3143
+  host    = "127.0.0.1"
+  port    = 3143
+  metrics = "127.0.0.1:9143"  # Prometheus /metrics, "off" to disable
 }
 
 service "programs" {
-  directory = "programs"
-}
-```
-
-The CLI reads `client.hcl` from the same directory. Each `client` block is a profile, picked with `--profile`
-
-```hcl
-client "default" {
-  ipc  = true
-  host = "0.0.0.0"
-  port = 3143
+  stop_on_exit     = false  # programs keep running when the server exits
+  metrics_interval = "5s"
 }
 ```
 
 A program looks like this
 
 ```hcl
-program "web-server" {
-  description = "Nginx web server"
-  exec        = "nginx -g 'daemon off;'"
-  pwd         = "/var/www"
-  user        = "www-data"
-  group       = "www-data"
-  autostart   = true
+program "web" {
+  description = "Static file server"
+  exec        = "python3 -m http.server"
+  args        = ["8080"]
+  pwd         = "/srv/www"
+  env         = { PYTHONUNBUFFERED = "1" }
   enabled     = true
+  autostart   = true
   retries     = 3
 }
 ```
 
-`args`, `env`, `preExec` and `postExec` are also supported. There are more examples in
-[examples/configs](examples/configs) and sample scripts in several languages under [examples](examples).
+`user`, `group`, `preExec` and `postExec` are also supported. See the
+[docs](https://rangertaha.github.io/hxe/) for every option, the client config, metrics and how it works.
+There are more examples in [examples](examples).
 
 ## Development
 
 ```bash
-go test ./...
+make check   # lint, race tests, coverage and govulncheck, like CI
 ```
 
 ## TODO
 
-* Add `reload`, `enable` and `disable` commands (the server has no endpoints for them yet)
-* Run and supervise the processes (the `start`, `stop` and `restart` endpoints only set `autostart` for now)
-* Program logs (`tail`) and shell
-* Desktop and terminal UI
-* Metrics in a time series database (InfluxDB)
+* Restart policies with backoff, start limits and success exit codes
+* Dependencies between programs, groups and instances
+* Health checks and readiness
+* Load and reload program files from `/etc/hxe`
+* Log rotation, and forwarding to syslog and journald
+* Schedules and run history
+* TLS
+* Cluster mode: manage the programs on every host from one CLI
 
 ## License
 
