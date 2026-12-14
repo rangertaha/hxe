@@ -169,7 +169,7 @@ func TestKeysAgainstServer(t *testing.T) {
 	m := newModel(c, &bus{}, "test")
 	h := newHarness(m)
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
-	if v := m.View(); v.WindowTitle != "hxe top" || !v.AltScreen {
+	if v := m.View(); v.WindowTitle != "hxe" || !v.AltScreen {
 		t.Errorf("view: %+v", v)
 	}
 	h.exec(m.fetch)

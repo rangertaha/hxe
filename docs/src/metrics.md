@@ -53,5 +53,5 @@ hxe_program_uptime_seconds{program="ticker"} 74.075
 
 ## Streams
 
-Running programs publish their metrics every `metrics_interval`. They are what `hxe top` shows,
+Running programs publish their metrics every `metrics_interval`. They are what `hxe tui` shows,
 and any NATS client can subscribe to them. See [How it works](architecture.md#nats-subjects).

@@ -6,7 +6,7 @@
 - [Server](server.md)
 - [Programs](programs.md)
 - [CLI](cli.md)
-- [hxe top](top.md)
+- [hxe tui](tui.md)
 - [MCP server](mcp.md)
 - [Metrics](metrics.md)
 - [How it works](architecture.md)

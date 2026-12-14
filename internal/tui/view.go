@@ -32,7 +32,7 @@ var widths = []int{4, 20, 9, 8, 7, 9, 9, 4, 9}
 func (m *model) View() tea.View {
 	v := tea.NewView(m.render())
 	v.AltScreen = true
-	v.WindowTitle = "hxe top"
+	v.WindowTitle = "hxe"
 	return v
 }
 
@@ -106,7 +106,7 @@ func (m *model) header() string {
 		}
 		memTotal += mem(p)
 	}
-	s := fmt.Sprintf(" hxe top  %s   programs %d  running %d  failed %d   cpu %.1f%%  mem %s   sort:%s",
+	s := fmt.Sprintf(" hxe  %s   programs %d  running %d  failed %d   cpu %.1f%%  mem %s   sort:%s",
 		m.server, len(m.byID), running, failed, cpuTotal, bytesHuman(memTotal), sorts[m.sortBy])
 	if m.filter != "" {
 		s += "  filter:" + m.filter
@@ -167,7 +167,7 @@ func (m *model) footer() string {
 	return b.String()
 }
 
-const help = `hxe top
+const help = `hxe tui
 
   ↑/k ↓/j  select program        g/G      first / last
   s        start                 x        stop

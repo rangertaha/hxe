@@ -1,4 +1,4 @@
-// Package tui implements "hxe top", an htop-like view of the programs on
+// Package tui implements "hxe tui", an htop-like view of the programs on
 // an hxe server with live metrics, log streams and controls.
 //
 // It is push-driven: rows update from the metrics stream, states from the

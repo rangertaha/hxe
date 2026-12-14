@@ -26,7 +26,7 @@ All notable changes to this project are documented in this file. The format is b
 ### Added
 
 - `hxe program logs` (`-f` to follow), `send` (stdin), `events` and `stats`.
-- `hxe top`, a terminal UI with live metrics, logs, and start/stop/restart/delete/stdin controls.
+- `hxe tui`, a terminal UI with live metrics, logs, and start/stop/restart/delete/stdin controls.
 - `hxe mcp`, an MCP server with the same operations as `hxe program`.
 - CPU, memory, uptime, restarts and output size per program, published every
   `metrics_interval`, and a Prometheus `/metrics` endpoint (`server.metrics`).

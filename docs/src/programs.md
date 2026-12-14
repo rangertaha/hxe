@@ -55,7 +55,7 @@ While it runs the state is `starting` (preExec, or waiting to restart) or `runni
 ## Output
 
 stdout and stderr are kept separately. The last 1000 lines are kept in memory for
-`hxe program logs` and `hxe top`, and everything is appended to
+`hxe program logs` and `hxe tui`, and everything is appended to
 `programs/logs/<name>.log` in the server's data directory.
 
 ## Examples

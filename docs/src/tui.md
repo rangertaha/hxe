@@ -1,14 +1,14 @@
-# hxe top
+# hxe tui
 
-`hxe top` shows every program with live CPU, memory, uptime, restarts and output size, and the
+`hxe tui` shows every program with live CPU, memory, uptime, restarts and output size, and the
 selected program's logs. It takes the same connection flags as `hxe program`.
 
 ```bash
-hxe top
-hxe top --profile prod
+hxe tui
+hxe tui --profile prod
 ```
 
-![hxe top](images/top.png)
+![hxe tui](images/tui.png)
 
 | Key        | Action |
 |------------|--------|

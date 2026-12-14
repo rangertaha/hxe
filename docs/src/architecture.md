@@ -1,7 +1,7 @@
 # How it works
 
 ```
- hxe program / hxe top / hxe mcp
+ hxe program / hxe tui / hxe mcp
               │  NATS
               ▼
  ┌─────────── hxe server ───────────┐

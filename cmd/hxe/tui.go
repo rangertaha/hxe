@@ -25,8 +25,8 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-var topCmd = &cli.Command{
-	Name:   "top",
+var tuiCmd = &cli.Command{
+	Name:   "tui",
 	Usage:  "Interactive view of programs: live metrics, logs and controls",
 	Flags:  clientFlags(),
 	Before: connect,

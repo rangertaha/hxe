@@ -74,7 +74,7 @@ func main() {
 		Commands: []*cli.Command{
 			serverCmd,
 			programCmd,
-			topCmd,
+			tuiCmd,
 			mcpCmd,
 		},
 	}

@@ -26,7 +26,7 @@ internal/services/program/    the programs service: requests, events, metrics
   runner/                     starts shims and follows them
   client/                     typed NATS client used by the CLI, TUI and MCP server
 internal/shim/                the per-program supervisor
-internal/tui/                 hxe top
+internal/tui/                 hxe tui
 internal/mcpserver/           hxe mcp
 examples/                     program files and sample programs
 ```

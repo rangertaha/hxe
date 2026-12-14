@@ -16,12 +16,12 @@ lived tasks. It's inspired by [Supervisord](http://supervisord.org/), [PM2](http
 * Send text to a program's stdin and stream its stdout/stderr
 * Programs keep running when the server stops or crashes, and the server reattaches when it's back
 * Live CPU, memory and uptime per program, and a Prometheus `/metrics` endpoint
-* `hxe top`, a terminal UI with live metrics, logs and controls
+* `hxe tui`, a terminal UI with live metrics, logs and controls
 * `hxe mcp`, an MCP server so AI agents can manage programs like the CLI does
 
-The server embeds [NATS](https://nats.io/). The CLI, `hxe top` and `hxe mcp` all talk to it over NATS.
+The server embeds [NATS](https://nats.io/). The CLI, `hxe tui` and `hxe mcp` all talk to it over NATS.
 
-![hxe top](docs/src/images/top.png)
+![hxe tui](docs/src/images/tui.png)
 
 ## Requirements
 
@@ -78,7 +78,7 @@ hxe program stats           # request counts and latency
 Open the terminal UI
 
 ```bash
-hxe top
+hxe tui
 ```
 
 Let an AI agent manage programs over MCP, for example with Claude Code
