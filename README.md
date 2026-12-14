@@ -19,13 +19,16 @@ lived tasks. It's inspired by [Supervisord](http://supervisord.org/), [PM2](http
 * Send text to a program's stdin and stream its stdout/stderr
 * Programs keep running when the server stops or crashes, and the server reattaches when it's back
 * Live CPU, memory and uptime per program, and a Prometheus `/metrics` endpoint
-* `hxe tui`, a terminal UI with live metrics, logs and controls
+* `hxe tui`, an htop-like terminal UI with live stats, streaming logs, a cluster view and Neovim color themes
 * `hxe mcp`, an MCP server so AI agents can manage programs like the CLI does
 * Cluster mode: join servers on several machines and manage all their programs from any of them
 
 The server embeds [NATS](https://nats.io/). The CLI, `hxe tui` and `hxe mcp` all talk to it over NATS.
 
-![hxe tui](docs/images/tui.png)
+![hxe tui](docs/images/tui.gif)
+
+The [docs](https://rangertaha.github.io/hxe/) are a short book, with recorded sessions of each
+use case.
 
 ## Requirements
 
@@ -93,19 +96,24 @@ hxe program events          # state changes as they happen
 hxe program stats           # request counts and latency
 ```
 
-Open the terminal UI. It shows each program's state and metrics, and the selected program's
-logs. `i` sends a line to its stdin, `s`, `x` and `r` start, stop and restart it, and `?` lists
-the keys.
+Open the terminal UI. `j` and `k` move between programs, `space` shows one program's live
+stats, `l` slides in its logs and `esc` goes back. `s`, `x` and `r` start, stop and restart it,
+`i` sends a line to its stdin, `t` changes the theme and `?` lists the keys.
 
 ```bash
 hxe tui
+hxe tui --theme catppuccin-mocha
 ```
 
-| Sending input | A failing program's logs |
+| One program's stats | Logs pane |
 |---|---|
-| ![hxe tui sending input](docs/images/tui-input.png) | ![hxe tui showing a failing program](docs/images/tui-failed.png) |
+| ![hxe tui showing one program's stats](docs/images/tui-stats.png) | ![hxe tui with the logs pane open](docs/images/tui-logs.png) |
 
-Join servers on several machines into a cluster (see [Cluster](https://rangertaha.github.io/hxe/cluster.html)),
+| A cluster | Themes |
+|---|---|
+| ![hxe tui in a cluster](docs/images/tui-cluster.png) | ![hxe tui themes](docs/images/themes.gif) |
+
+Join servers on several machines into a cluster (see [Clusters](https://rangertaha.github.io/hxe/cluster.html)),
 then manage any of them from one
 
 ```bash
@@ -174,6 +182,8 @@ make check   # lint, race tests, coverage and govulncheck, like CI
 * Log rotation, and forwarding to syslog and journald
 * Schedules and run history
 * TLS
+
+See the [issues](https://github.com/rangertaha/hxe/issues) and [milestones](https://github.com/rangertaha/hxe/milestones) for details.
 
 ## License
 

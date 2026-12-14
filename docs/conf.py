@@ -31,7 +31,7 @@ extensions = [
     "sphinx_copybutton",
 ]
 source_suffix = {".md": "markdown"}
-exclude_patterns = ["_build", "requirements.txt"]
+exclude_patterns = ["_build", "requirements.txt", "media"]
 # Pygments' HCL lexer stops at labeled blocks, then highlights them in relaxed mode.
 suppress_warnings = ["misc.highlighting_failure"]
 

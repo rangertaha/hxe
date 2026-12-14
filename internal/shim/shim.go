@@ -54,6 +54,7 @@ type shim struct {
 	stopBy   time.Time     // when a stop escalates to SIGKILL
 	finished chan struct{} // closed once the final status is set
 	subs     map[chan Event]struct{}
+	emitMu   sync.Mutex // numbers and publishes a line as one step
 
 	output                 *Ring
 	started                time.Time
@@ -326,12 +327,8 @@ func (s *shim) attach(cmd *exec.Cmd) (func(), error) {
 		}
 		file = f
 	}
-	emit := func(stream, text string) {
-		line := s.output.Add(stream, text)
-		s.publish(Event{Type: EventLine, Line: &line})
-	}
-	stdout := &lineWriter{stream: models.Stdout, count: &s.stdout, emit: emit}
-	stderr := &lineWriter{stream: models.Stderr, count: &s.stderr, emit: emit}
+	stdout := &lineWriter{stream: models.Stdout, count: &s.stdout, emit: s.emit}
+	stderr := &lineWriter{stream: models.Stderr, count: &s.stderr, emit: s.emit}
 	if file != nil {
 		stdout.file, stderr.file = file, file
 	}
@@ -551,6 +548,16 @@ func (s *shim) writeOutput() {
 	if err := os.WriteFile(tmp, data, 0o600); err == nil {
 		_ = os.Rename(tmp, filepath.Join(s.dir, OutputFile))
 	}
+}
+
+// emit adds a line to the buffer and sends it to subscribers. stdout and
+// stderr are read by separate goroutines, and subscribers skip seqs they
+// have already seen, so lines must be published in seq order.
+func (s *shim) emit(stream, text string) {
+	s.emitMu.Lock()
+	defer s.emitMu.Unlock()
+	line := s.output.Add(stream, text)
+	s.publish(Event{Type: EventLine, Line: &line})
 }
 
 func (s *shim) publishStatus() {

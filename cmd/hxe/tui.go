@@ -20,18 +20,24 @@ package main
 
 import (
 	"context"
+	"strings"
 
 	"github.com/rangertaha/hxe/internal/tui"
 	"github.com/urfave/cli/v3"
 )
 
 var tuiCmd = &cli.Command{
-	Name:   "tui",
-	Usage:  "Interactive view of programs: live metrics, logs and controls",
-	Flags:  clientFlags(),
+	Name:  "tui",
+	Usage: "Interactive view of programs: live metrics, logs and controls",
+	Flags: append(clientFlags(), &cli.StringFlag{
+		Name:    "theme",
+		Usage:   "Color theme: " + strings.Join(tui.ThemeNames(), ", "),
+		Value:   tui.ThemeNames()[0],
+		Sources: cli.EnvVars("HXE_THEME"),
+	}),
 	Before: connect,
 	After:  disconnect,
 	Action: func(ctx context.Context, cmd *cli.Command) error {
-		return tui.Run(ctx, hxeClient.Programs, hxeClient.Config.Url)
+		return tui.Run(ctx, hxeClient.Programs, hxeClient.Config.Url, cmd.String("theme"))
 	},
 }

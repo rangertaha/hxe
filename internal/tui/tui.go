@@ -1,9 +1,10 @@
 // Package tui implements "hxe tui", an htop-like view of the programs on
-// an hxe server with live metrics, log streams and controls.
+// one hxe server or a cluster of them, with live metrics, log streams and
+// controls.
 //
 // It is push-driven: rows update from the metrics stream, states from the
 // event stream and the log pane from the output stream. A slow full
-// refresh only catches programs created or changed elsewhere.
+// refresh only catches programs and servers added or removed elsewhere.
 package tui
 
 import (
@@ -16,6 +17,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/nats-io/nats.go"
 	pclient "github.com/rangertaha/hxe/internal/services/program/client"
 	"github.com/rangertaha/hxe/internal/services/program/models"
@@ -23,23 +25,31 @@ import (
 
 const (
 	maxLogLines     = 5000
+	histLen         = 240 // samples of CPU and memory kept per program
 	refreshInterval = 5 * time.Second
 	flashFor        = 4 * time.Second
+	slideStep       = 16 * time.Millisecond
 )
 
-// Run opens the TUI until the user quits.
-func Run(ctx context.Context, c *pclient.Client, server string) error {
+// Run opens the TUI until the user quits, in the named theme.
+func Run(ctx context.Context, c *pclient.Client, server, theme string) error {
+	i, ok := themeIndex(theme)
+	if !ok {
+		return fmt.Errorf("unknown theme %q, want one of: %s", theme, strings.Join(ThemeNames(), ", "))
+	}
 	b := &bus{}
 	m := newModel(c, b, server)
-	p := tea.NewProgram(m, tea.WithContext(ctx), tea.WithFPS(30))
+	m.setTheme(i)
+	p := tea.NewProgram(m, tea.WithContext(ctx), tea.WithFPS(60))
 	b.p = p
 
-	// Streams for every program; each message becomes a tea message.
+	// Metrics and events from every node; each message becomes a tea message.
+	all := c.On("*")
 	subs := []*nats.Subscription{}
-	if s, err := c.Watch("*", func(p *models.Program) { b.send(progMsg{p}) }); err == nil {
+	if s, err := all.Watch("*", func(p *models.Program) { b.send(progMsg{p}) }); err == nil {
 		subs = append(subs, s)
 	}
-	if s, err := c.Events("*", func(ev models.Event) { b.send(eventMsg(ev)) }); err == nil {
+	if s, err := all.Events("*", func(ev models.Event) { b.send(eventMsg(ev)) }); err == nil {
 		subs = append(subs, s)
 	}
 	defer func() {
@@ -64,11 +74,15 @@ func (b *bus) send(msg tea.Msg) {
 
 // Messages
 type (
-	listMsg  struct{ progs []*models.Program }
+	listMsg struct {
+		nodes []pclient.Node
+		progs []*models.Program
+		err   error
+	}
 	progMsg  struct{ p *models.Program }
 	eventMsg models.Event
 	linesMsg struct {
-		id    uint
+		key   pkey
 		lines []models.Line
 		reset bool
 	}
@@ -77,7 +91,16 @@ type (
 		err  error
 	}
 	refreshMsg struct{}
+	slideMsg   struct{}
 )
+
+// pkey identifies a program in a cluster: IDs are per server.
+type pkey struct {
+	node string
+	id   uint
+}
+
+func keyOf(p *models.Program) pkey { return pkey{p.Node, p.ID} }
 
 type mode int
 
@@ -89,30 +112,70 @@ const (
 	modeHelp
 )
 
+// pane is a column of the screen that can have the focus.
+type pane int
+
+const (
+	paneServers pane = iota
+	paneMain
+	paneLogs
+)
+
 var sorts = []string{"id", "name", "cpu", "mem", "state"}
+
+// history is a program's recent metrics, one sample per metrics update.
+type history struct {
+	cpu []float64
+	mem []float64
+}
+
+func (h *history) add(cpu float64, mem uint64) {
+	h.cpu = appendCapped(h.cpu, cpu)
+	h.mem = appendCapped(h.mem, float64(mem))
+}
+
+func appendCapped(s []float64, v float64) []float64 {
+	s = append(s, v)
+	if len(s) > histLen {
+		s = s[len(s)-histLen:]
+	}
+	return s
+}
 
 type model struct {
 	c      *pclient.Client
 	bus    *bus
 	server string
 
-	byID   map[uint]*models.Program
-	rows   []*models.Program // filtered and sorted
+	progs  map[pkey]*models.Program
+	hist   map[pkey]*history
+	nodes  []pclient.Node
+	rows   []*models.Program // in scope, filtered and sorted
 	cursor int
 	sortBy int
 	filter string
 
-	mode  mode
-	input textinput.Model
+	// The servers pane: 0 is the overview of every server, i is nodes[i-1].
+	scopeCursor int
 
+	focus  pane
+	detail bool // the main pane shows the selected program's stats
+	mode   mode
+	input  textinput.Model
+
+	// The logs pane slides in from the right: logsW moves toward logsGoal.
 	showLogs bool
+	logsW    int
+	logsGoal int
+	sliding  bool
 	logs     viewport.Model
-	logLines []string
-	logSeqs  []uint64 // Seq of each line in logLines
-	logID    uint
+	logLines []models.Line
+	logText  []string // logLines rendered in the current theme
+	logKey   pkey
 	logSub   *nats.Subscription
 	follow   bool
 
+	theme   int
 	events  []string
 	flash   string
 	flashAt time.Time
@@ -121,15 +184,33 @@ type model struct {
 }
 
 func newModel(c *pclient.Client, b *bus, server string) *model {
-	in := textinput.New()
-	return &model{
+	m := &model{
 		c: c, bus: b, server: server,
-		byID:     map[uint]*models.Program{},
-		input:    in,
-		logs:     viewport.New(),
-		follow:   true,
-		showLogs: true,
+		progs:  map[pkey]*models.Program{},
+		hist:   map[pkey]*history{},
+		input:  textinput.New(),
+		logs:   viewport.New(),
+		follow: true,
+		focus:  paneMain,
 	}
+	m.setTheme(0)
+	return m
+}
+
+// setTheme switches to theme i and re-renders what was drawn in the old one.
+func (m *model) setTheme(i int) {
+	m.theme = i
+	t := m.th()
+	st := m.input.Styles()
+	st.Focused.Prompt = lipgloss.NewStyle().Bold(true).Foreground(t.Accent).Background(t.Bg)
+	st.Focused.Text = lipgloss.NewStyle().Foreground(t.Fg).Background(t.Bg)
+	st.Focused.Placeholder = lipgloss.NewStyle().Foreground(t.Muted).Background(t.Bg)
+	st.Cursor.Color = t.Accent
+	m.input.SetStyles(st)
+	for i, l := range m.logLines {
+		m.logText[i] = m.formatLine(l)
+	}
+	m.logs.SetContentLines(m.logText)
 }
 
 func (m *model) Init() tea.Cmd {
@@ -140,92 +221,90 @@ func tick() tea.Cmd {
 	return tea.Tick(refreshInterval, func(time.Time) tea.Msg { return refreshMsg{} })
 }
 
+// fetch finds the servers, then lists the programs on all of them.
 func (m *model) fetch() tea.Msg {
-	resp, err := m.c.List()
-	if err == nil {
-		err = resp.Err()
-	}
+	nodes, err := m.c.Nodes()
 	if err != nil {
-		return actionMsg{err: err}
+		return listMsg{err: err}
 	}
-	return listMsg{resp.Programs}
+	progs, err := m.c.ListOn(nodes)
+	return listMsg{nodes: nodes, progs: progs, err: err}
 }
 
-// Update
+// cluster says whether there is more than one server to show.
+func (m *model) cluster() bool { return len(m.nodes) > 1 }
+
+// scope is the node the main pane shows, or "" for every node.
+func (m *model) scope() string {
+	if m.scopeCursor <= 0 || m.scopeCursor > len(m.nodes) {
+		return ""
+	}
+	return m.nodes[m.scopeCursor-1].Name
+}
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+		if m.showLogs {
+			m.logsGoal = m.logsWidth()
+			m.logsW = m.logsGoal
+		}
 		m.layout()
 		return m, nil
 
 	case listMsg:
-		seen := map[uint]bool{}
-		for _, p := range msg.progs {
-			m.byID[p.ID] = p
-			seen[p.ID] = true
+		if msg.err != nil {
+			m.setFlash("error: " + msg.err.Error())
 		}
-		for id := range m.byID {
-			if !seen[id] {
-				delete(m.byID, id)
+		if msg.nodes == nil && msg.progs == nil {
+			return m, nil
+		}
+		scope := m.scope()
+		m.nodes = msg.nodes
+		m.scopeCursor = 0
+		for i, n := range m.nodes {
+			if n.Name == scope {
+				m.scopeCursor = i + 1
+			}
+		}
+		if !m.cluster() && m.focus == paneServers {
+			m.focus = paneMain
+		}
+		seen := map[pkey]bool{}
+		for _, p := range msg.progs {
+			k := keyOf(p)
+			m.progs[k] = p
+			seen[k] = true
+		}
+		for k := range m.progs {
+			if !seen[k] {
+				delete(m.progs, k)
+				delete(m.hist, k)
 			}
 		}
 		m.rebuild()
 		return m, m.followSelected()
 
 	case progMsg:
-		if _, known := m.byID[msg.p.ID]; known {
-			m.byID[msg.p.ID] = msg.p
+		k := keyOf(msg.p)
+		if _, known := m.progs[k]; known {
+			m.progs[k] = msg.p
+			m.record(msg.p)
 			m.rebuild()
 		}
 		return m, nil
 
 	case eventMsg:
 		m.addEvent(models.Event(msg))
-		if p, ok := m.byID[msg.ID]; ok {
+		if p, ok := m.progs[pkey{msg.Node, msg.ID}]; ok {
 			p.Status, p.PID, p.ExitCode, p.Restarts = msg.State, msg.PID, msg.ExitCode, msg.Restarts
 			m.rebuild()
 		}
 		return m, nil
 
 	case linesMsg:
-		if msg.id != m.logID {
-			return m, nil
-		}
-		if msg.reset {
-			// History from the server. Keep live lines that arrived after it
-			// was read; drop the ones it already has.
-			var last uint64
-			if n := len(msg.lines); n > 0 {
-				last = msg.lines[n-1].Seq
-			}
-			liveLines, liveSeqs := m.logLines, m.logSeqs
-			m.logLines, m.logSeqs = nil, nil
-			for _, l := range msg.lines {
-				m.addLogLine(l.Seq, formatLine(l))
-			}
-			for i, seq := range liveSeqs {
-				if seq > last {
-					m.addLogLine(seq, liveLines[i])
-				}
-			}
-		} else {
-			for _, l := range msg.lines {
-				if n := len(m.logSeqs); n == 0 || l.Seq > m.logSeqs[n-1] {
-					m.addLogLine(l.Seq, formatLine(l))
-				}
-			}
-		}
-		if over := len(m.logLines) - maxLogLines; over > 0 {
-			m.logLines = append(m.logLines[:0], m.logLines[over:]...)
-			m.logSeqs = append(m.logSeqs[:0], m.logSeqs[over:]...)
-		}
-		atBottom := m.logs.AtBottom()
-		m.logs.SetContentLines(m.logLines)
-		if m.follow && (atBottom || msg.reset) {
-			m.logs.GotoBottom()
-		}
+		m.addLines(msg)
 		return m, nil
 
 	case actionMsg:
@@ -239,145 +318,65 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case refreshMsg:
 		return m, tea.Batch(m.fetch, tick())
 
+	case slideMsg:
+		return m, m.slide()
+
 	case tea.KeyPressMsg:
 		return m.key(msg)
 	}
 	return m, nil
 }
 
-func (m *model) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	k := msg.String()
-	switch m.mode {
-	case modeInput, modeFilter:
-		switch k {
-		case "esc":
-			if m.mode == modeFilter {
-				m.filter = ""
-				m.rebuild()
-			}
-			m.mode = modeNormal
-			m.input.Blur()
-			return m, nil
-		case "enter":
-			value := m.input.Value()
-			was := m.mode
-			m.mode = modeNormal
-			m.input.Blur()
-			if was == modeFilter {
-				m.filter = value
-				m.rebuild()
-				return m, m.followSelected()
-			}
-			return m, m.act("sent", func(ref *models.Program) (*models.Response, error) {
-				return m.c.Input(ref, value+"\n")
-			})
-		}
-		var cmd tea.Cmd
-		m.input, cmd = m.input.Update(msg)
-		if m.mode == modeFilter {
-			m.filter = m.input.Value()
-			m.rebuild()
-		}
-		return m, cmd
-
-	case modeConfirmDelete:
-		m.mode = modeNormal
-		if k == "y" {
-			return m, m.act("deleted", m.c.Delete)
-		}
-		m.setFlash("delete cancelled")
-		return m, nil
-
-	case modeHelp:
-		m.mode = modeNormal
-		return m, nil
+func (m *model) addLines(msg linesMsg) {
+	if msg.key != m.logKey {
+		return
 	}
-
-	switch k {
-	case "q", "ctrl+c":
-		return m, tea.Quit
-	case "up", "k":
-		m.move(-1)
-		return m, m.followSelected()
-	case "down", "j":
-		m.move(1)
-		return m, m.followSelected()
-	case "home", "g":
-		m.cursor = 0
-		return m, m.followSelected()
-	case "end", "G":
-		m.cursor = len(m.rows) - 1
-		return m, m.followSelected()
-	case "s":
-		return m, m.act("started", m.c.Start)
-	case "x":
-		return m, m.act("stopped", m.c.Stop)
-	case "r":
-		return m, m.act("restarted", m.c.Restart)
-	case "d":
-		if p := m.selected(); p != nil {
-			m.mode = modeConfirmDelete
-			m.setFlash(fmt.Sprintf("delete %s? y/n", p.Name))
+	if msg.reset {
+		// History from the server. Keep live lines that arrived after it
+		// was read; drop the ones it already has.
+		var last uint64
+		if n := len(msg.lines); n > 0 {
+			last = msg.lines[n-1].Seq
 		}
-		return m, nil
-	case "i":
-		if m.selected() != nil {
-			m.mode = modeInput
-			m.input.Reset()
-			m.input.Prompt = "stdin> "
-			m.input.Placeholder = "text for " + m.selected().Name
-			return m, m.input.Focus()
+		liveLines, liveText := m.logLines, m.logText
+		m.logLines, m.logText = nil, nil
+		for _, l := range msg.lines {
+			m.addLogLine(l)
 		}
-	case "/":
-		m.mode = modeFilter
-		m.input.SetValue(m.filter)
-		m.input.Prompt = "filter> "
-		m.input.Placeholder = "name or state"
-		return m, m.input.Focus()
-	case "o":
-		m.sortBy = (m.sortBy + 1) % len(sorts)
-		m.rebuild()
-		m.setFlash("sort by " + sorts[m.sortBy])
-		return m, nil
-	case "l", "enter":
-		m.showLogs = !m.showLogs
-		m.layout()
-		return m, m.followSelected()
-	case "f":
-		m.follow = !m.follow
-		if m.follow {
-			m.logs.GotoBottom()
+		for i, l := range liveLines {
+			if l.Seq > last {
+				m.logLines = append(m.logLines, l)
+				m.logText = append(m.logText, liveText[i])
+			}
 		}
-		m.setFlash(fmt.Sprintf("follow %v", m.follow))
-		return m, nil
-	case "R":
-		m.setFlash("refreshed")
-		return m, m.fetch
-	case "pgup", "ctrl+u":
-		m.logs.HalfPageUp()
-		m.follow = false
-		return m, nil
-	case "pgdown", "ctrl+d":
-		m.logs.HalfPageDown()
-		m.follow = m.logs.AtBottom()
-		return m, nil
-	case "?", "h":
-		m.mode = modeHelp
-		return m, nil
+	} else {
+		for _, l := range msg.lines {
+			if n := len(m.logLines); n == 0 || l.Seq > m.logLines[n-1].Seq {
+				m.addLogLine(l)
+			}
+		}
 	}
-	return m, nil
+	if over := len(m.logLines) - maxLogLines; over > 0 {
+		m.logLines = append(m.logLines[:0], m.logLines[over:]...)
+		m.logText = append(m.logText[:0], m.logText[over:]...)
+	}
+	atBottom := m.logs.AtBottom()
+	m.logs.SetContentLines(m.logText)
+	if m.follow && (atBottom || msg.reset) {
+		m.logs.GotoBottom()
+	}
 }
 
 // act runs a client action on the selected program in the background.
-func (m *model) act(done string, call func(*models.Program) (*models.Response, error)) tea.Cmd {
+func (m *model) act(done string, call func(c *pclient.Client, ref *models.Program) (*models.Response, error)) tea.Cmd {
 	p := m.selected()
 	if p == nil {
 		return nil
 	}
-	ref, name := &models.Program{ID: p.ID}, p.Name
+	c, ref, name := m.c.On(p.Node), &models.Program{ID: p.ID}, p.Name
 	m.setFlash(name + "…")
 	return func() tea.Msg {
-		resp, err := call(ref)
+		resp, err := call(c, ref)
 		if err == nil {
 			err = resp.Err()
 		}
@@ -399,17 +398,31 @@ func (m *model) selected() *models.Program {
 	return m.rows[m.cursor]
 }
 
+// inScope returns the programs the main pane shows, before the filter.
+func (m *model) inScope() []*models.Program {
+	scope := m.scope()
+	var out []*models.Program
+	for _, p := range m.progs {
+		if scope == "" || p.Node == scope {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // rebuild filters and sorts rows, keeping the selection on the same program.
 func (m *model) rebuild() {
-	var keep uint
+	var keep *pkey
 	if p := m.selected(); p != nil {
-		keep = p.ID
+		k := keyOf(p)
+		keep = &k
 	}
 
 	m.rows = m.rows[:0]
 	f := strings.ToLower(m.filter)
-	for _, p := range m.byID {
-		if f == "" || strings.Contains(strings.ToLower(p.Name), f) || strings.Contains(p.Status, f) {
+	for _, p := range m.inScope() {
+		if f == "" || strings.Contains(strings.ToLower(p.Name), f) || strings.Contains(p.Status, f) ||
+			strings.Contains(strings.ToLower(p.Node), f) {
 			m.rows = append(m.rows, p)
 		}
 	}
@@ -418,23 +431,34 @@ func (m *model) rebuild() {
 		a, b := m.rows[i], m.rows[j]
 		switch key {
 		case "name":
-			return a.Name < b.Name
+			if a.Name != b.Name {
+				return a.Name < b.Name
+			}
 		case "cpu":
-			return cpu(a) > cpu(b)
+			if cpu(a) != cpu(b) {
+				return cpu(a) > cpu(b)
+			}
 		case "mem":
-			return mem(a) > mem(b)
+			if mem(a) != mem(b) {
+				return mem(a) > mem(b)
+			}
 		case "state":
 			if a.Status != b.Status {
 				return a.Status < b.Status
 			}
 		}
+		if a.Node != b.Node {
+			return a.Node < b.Node
+		}
 		return a.ID < b.ID
 	})
 
 	m.cursor = min(m.cursor, len(m.rows)-1)
-	for i, p := range m.rows {
-		if p.ID == keep {
-			m.cursor = i
+	if keep != nil {
+		for i, p := range m.rows {
+			if keyOf(p) == *keep {
+				m.cursor = i
+			}
 		}
 	}
 	m.cursor = max(m.cursor, 0)
@@ -454,40 +478,56 @@ func mem(p *models.Program) uint64 {
 	return p.Metrics.RSSBytes
 }
 
-// followSelected points the log pane at the selected program: recent
+// record adds p's latest metrics to its history. It's called for metrics
+// updates only, which come once per metrics_interval.
+func (m *model) record(p *models.Program) {
+	k := keyOf(p)
+	h := m.hist[k]
+	if h == nil {
+		h = &history{}
+		m.hist[k] = h
+	}
+	h.add(max(cpu(p), 0), mem(p))
+}
+
+// followSelected points the logs pane at the selected program: recent
 // history first, then the live output stream.
 func (m *model) followSelected() tea.Cmd {
 	p := m.selected()
 	if !m.showLogs || p == nil {
 		return nil
 	}
-	if p.ID == m.logID && m.logSub != nil {
+	k := keyOf(p)
+	if k == m.logKey && m.logSub != nil {
 		return nil
 	}
 	m.unfollow()
-	id := p.ID
-	m.logID = id
-	m.logLines, m.logSeqs = m.logLines[:0], m.logSeqs[:0]
+	m.logKey = k
+	m.logLines, m.logText = m.logLines[:0], m.logText[:0]
 	m.logs.SetContent("")
+	if m.c == nil {
+		return nil
+	}
 
-	sub, err := m.c.Follow(models.IDString(id), func(l models.Line) {
-		m.bus.send(linesMsg{id: id, lines: []models.Line{l}})
+	c := m.c.On(p.Node)
+	sub, err := c.Follow(models.IDString(p.ID), func(l models.Line) {
+		m.bus.send(linesMsg{key: k, lines: []models.Line{l}})
 	})
 	if err == nil {
 		m.logSub = sub
 	}
 	return func() tea.Msg {
-		resp, err := m.c.Tail(&models.Program{ID: id}, 500, 0)
+		resp, err := c.Tail(&models.Program{ID: k.id}, 500, 0)
 		if err != nil || resp.Err() != nil {
 			return nil
 		}
-		return linesMsg{id: id, lines: resp.Lines, reset: true}
+		return linesMsg{key: k, lines: resp.Lines, reset: true}
 	}
 }
 
-func (m *model) addLogLine(seq uint64, text string) {
-	m.logLines = append(m.logLines, text)
-	m.logSeqs = append(m.logSeqs, seq)
+func (m *model) addLogLine(l models.Line) {
+	m.logLines = append(m.logLines, l)
+	m.logText = append(m.logText, m.formatLine(l))
 }
 
 func (m *model) unfollow() {
@@ -495,11 +535,15 @@ func (m *model) unfollow() {
 		_ = m.logSub.Unsubscribe()
 		m.logSub = nil
 	}
-	m.logID = 0
+	m.logKey = pkey{}
 }
 
 func (m *model) addEvent(ev models.Event) {
-	line := fmt.Sprintf("%s %s %s", time.UnixMilli(ev.Time).Format("15:04:05"), ev.Program, ev.State)
+	name := ev.Program
+	if m.cluster() && ev.Node != "" {
+		name = ev.Node + ":" + name
+	}
+	line := fmt.Sprintf("%s %s %s", time.UnixMilli(ev.Time).Format("15:04:05"), name, ev.State)
 	if ev.State == models.StateFailed || ev.State == models.StateExited {
 		line += fmt.Sprintf(" (%d)", ev.ExitCode)
 	}
@@ -513,21 +557,59 @@ func (m *model) setFlash(s string) {
 	m.flash, m.flashAt = s, time.Now()
 }
 
-// layout sizes the log pane to the bottom half of the screen.
-func (m *model) layout() {
-	h := 0
-	if m.showLogs {
-		h = max(m.height/2-2, 3)
-	}
-	m.logs.SetWidth(max(m.width, 20))
-	m.logs.SetHeight(h)
-	m.input.SetWidth(max(m.width-12, 10))
+// logsWidth is the width of the open logs pane.
+func (m *model) logsWidth() int {
+	return min(max(m.width*9/20, 36), max(m.width-30, 0))
 }
 
-func formatLine(l models.Line) string {
-	t := time.UnixMilli(l.Time).Format("15:04:05")
-	if l.Stream == models.Stderr {
-		return styleDim.Render(t) + " " + styleErr.Render(l.Text)
+// openLogs starts sliding the logs pane in.
+func (m *model) openLogs() tea.Cmd {
+	m.showLogs = true
+	m.logsGoal = m.logsWidth()
+	m.layout()
+	return tea.Batch(m.followSelected(), m.startSlide())
+}
+
+// closeLogs slides the logs pane out; it stops following once it's gone.
+func (m *model) closeLogs() tea.Cmd {
+	m.logsGoal = 0
+	if m.focus == paneLogs {
+		m.focus = paneMain
 	}
-	return styleDim.Render(t) + " " + l.Text
+	return m.startSlide()
+}
+
+func (m *model) startSlide() tea.Cmd {
+	if m.sliding {
+		return nil
+	}
+	m.sliding = true
+	return tea.Tick(slideStep, func(time.Time) tea.Msg { return slideMsg{} })
+}
+
+// slide moves the logs pane a step toward its goal width, easing out.
+func (m *model) slide() tea.Cmd {
+	d := m.logsGoal - m.logsW
+	if d == 0 {
+		m.sliding = false
+		if m.logsW == 0 && m.showLogs {
+			m.showLogs = false
+			m.unfollow()
+		}
+		return nil
+	}
+	step := d / 3
+	if step == 0 {
+		step = d
+	}
+	m.logsW += step
+	m.layout()
+	return tea.Tick(slideStep, func(time.Time) tea.Msg { return slideMsg{} })
+}
+
+// layout sizes the logs viewport to the logs pane.
+func (m *model) layout() {
+	m.logs.SetWidth(max(m.logsW-4, 1))
+	m.logs.SetHeight(max(m.height-4, 1))
+	m.input.SetWidth(max(m.width-20, 10))
 }

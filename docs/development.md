@@ -1,4 +1,4 @@
-# Development
+# 17. Development
 
 ```mermaid
 flowchart LR
@@ -21,6 +21,7 @@ make lint     # gofmt, go vet, golangci-lint
 make vuln     # govulncheck
 make check    # everything CI runs
 make docs     # this site, to build/docs
+make media    # the screenshots and videos in these docs
 ```
 
 ## Layout
@@ -44,6 +45,35 @@ examples/                     program files and sample programs
 The agent, MCP and TUI tests start a real server on a random port and real shims, so they cover
 the whole path from a request to a running process. Test binaries act as the shim when
 `HXE_SHIM` is set (see `TestMain` in those packages).
+
+## Screenshots and videos
+
+The screenshots and videos in these docs are recorded from real sessions by
+`docs/media/record.py`. Each file in `docs/media/tapes/` is a script: it starts throwaway servers
+with `docs/media/demo.sh`, runs commands in a pseudo-terminal, types and presses keys, and saves
+PNG screenshots, MP4 videos and GIFs. The terminal is emulated with
+[pyte](https://github.com/selectel/pyte) and drawn with [Pillow](https://python-pillow.org/), so
+it needs no display, only `ffmpeg` and a monospace font.
+
+```bash
+pip install -r docs/media/requirements.txt
+make media                                         # every tape
+python3 docs/media/record.py docs/media/tapes/tui.tape   # one
+```
+
+| Command | Does |
+|---------|------|
+| `set cols 124`, `set rows 34`, `set title "..."` | terminal size and window title |
+| `env NAME=value` | environment for everything after it |
+| `sh command` | runs a setup command outside the recording |
+| `cleanup command` | runs at the end, even if the tape fails |
+| `cd dir` | working directory for `spawn` |
+| `spawn command` | starts the recorded terminal |
+| `type "text"`, `enter`, `key name [count]` | types and presses keys (`ctrl+c`, `esc`, `up`, ...) |
+| `sleep seconds`, `wait regex [timeout]` | waits a while, or until the screen shows something |
+| `hide`, `show` | pauses and resumes the recording |
+| `snapshot path.png` | saves the screen |
+| `output path.mp4`, `gif path.gif start end` | the video, and a GIF clip of it |
 
 ## Releases
 

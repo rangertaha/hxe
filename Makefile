@@ -46,11 +46,15 @@ vuln: ## Check dependencies for known vulnerabilities
 
 check: lint race cover vuln ## Run everything CI runs
 
+PYTHON ?= python3
 SPHINXBUILD ?= sphinx-build
 
 docs: ## Build the docs site to build/docs (pip install -r docs/requirements.txt)
 	rm -rf $(BDIR)/docs
 	$(SPHINXBUILD) -W --keep-going -q -b html docs $(BDIR)/docs
+
+media: build ## Record the docs' screenshots and videos (pip install -r docs/media/requirements.txt)
+	PATH="$(CURDIR)/$(BDIR):$$PATH" $(PYTHON) docs/media/record.py docs/media/tapes/*.tape
 
 clean: ## Remove build output
 	rm -rf $(BDIR) dist

@@ -1,4 +1,4 @@
-# CLI
+# 5. The command line
 
 ```mermaid
 flowchart LR

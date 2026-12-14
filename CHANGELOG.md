@@ -31,7 +31,12 @@ All notable changes to this project are documented in this file. The format is b
 ### Added
 
 - `hxe program logs` (`-f` to follow), `send` (stdin), `events` and `stats`.
-- `hxe tui`, a terminal UI with live metrics, logs, and start/stop/restart/delete/stdin controls.
+- `hxe tui`, an htop-like terminal UI: a program table with CPU sparklines, a live stats view for
+  one program (`space`), a logs pane that slides in from the right (`l`), start, stop, restart,
+  delete and stdin controls, and vim-style keys (`h`/`j`/`k`/`l`, `esc` to go back). In a cluster
+  a servers pane lists an overview and each server. Color themes follow Neovim colorschemes
+  (tokyonight, catppuccin, gruvbox, kanagawa, rose-pine, nord, onedark), chosen with `t`,
+  `--theme` or `HXE_THEME`.
 - `hxe mcp`, an MCP server with the same operations as `hxe program`.
 - CPU, memory, uptime, restarts and output size per program, published every
   `metrics_interval`, and a Prometheus `/metrics` endpoint (`server.metrics`).
@@ -42,8 +47,11 @@ All notable changes to this project are documented in this file. The format is b
   `--node` and `node:name` refs manage programs on any of them, and so do the MCP tools.
 - `data` in `agent.hcl` sets where the database and program data are kept.
 - `.deb` and `.rpm` packages with a systemd service, and a Docker image on Docker Hub.
-- Docs site, CI, CodeQL, Dependabot, and GoReleaser releases with checksums, SBOMs and signed
-  build provenance.
+- The docs are a book: install, quick start, programs, CLI, TUI, running in production,
+  security, monitoring, clusters, MCP, the NATS API and internals, with diagrams and recorded
+  sessions. `make media` records the screenshots and videos from scripts in `docs/media`.
+- CI, CodeQL, Dependabot, and GoReleaser releases with checksums, SBOMs and signed build
+  provenance.
 
 ### Fixed
 
