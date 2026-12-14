@@ -155,6 +155,21 @@ func (r *Runner) recover(id uint, prog *models.Program) {
 	ev, err := shim.Call(ctx, dir, shim.Request{Op: shim.OpStatus})
 	cancel()
 	switch {
+	case err == nil && ev.Status != nil && ev.Status.Final:
+		// It finished while the server was down and the shim is only
+		// draining before it exits. Take its output now rather than from a
+		// subscription that fills it in later.
+		r.mu.Lock()
+		e.status = *ev.Status
+		r.mu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		tail, err := shim.Call(ctx, dir, shim.Request{Op: shim.OpTail})
+		cancel()
+		if err == nil {
+			r.event(e, prog, shim.Event{Type: shim.EventLines, Lines: tail.Lines})
+		} else {
+			r.loadOutput(e, prog)
+		}
 	case err == nil && ev.Status != nil:
 		r.mu.Lock()
 		e.status = *ev.Status
