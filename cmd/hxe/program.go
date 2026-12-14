@@ -60,6 +60,9 @@ var programCmd = &cli.Command{
 			Action: func(ctx context.Context, cmd *cli.Command) error {
 				if cmd.Bool("all") {
 					progs, err := hxeClient.Programs.ListAll()
+					if err != nil && len(progs) == 0 {
+						return err
+					}
 					printList(progs, true)
 					return err
 				}

@@ -33,13 +33,24 @@ func New(nc *nats.Conn, timeout time.Duration) *Client {
 	if timeout <= 0 {
 		timeout = DefaultTimeout
 	}
-	return &Client{nc: nc, timeout: timeout, log: log.With().Str("client", "programs").Logger()}
+	// The default node is the server nc is connected to now. It stays the
+	// same if nc later fails over to another server in the cluster, so a
+	// command never lands on a same-named program on another machine.
+	return &Client{
+		nc:      nc,
+		timeout: timeout,
+		node:    nc.ConnectedServerName(),
+		log:     log.With().Str("client", "programs").Logger(),
+	}
 }
 
 // On returns a client for the programs on node. An empty node means the
-// server the connection is on.
+// server the connection was made to.
 func (c *Client) On(node string) *Client {
 	cp := *c
+	if node == "" {
+		node = c.home()
+	}
 	cp.node = node
 	return &cp
 }
@@ -49,7 +60,12 @@ func (c *Client) Node() string {
 	if c.node != "" {
 		return c.node
 	}
-	// Each hxe server's NATS server name is its node name.
+	return c.home()
+}
+
+// home is the node of the server the connection is on. Each hxe server's
+// NATS server name is its node name.
+func (c *Client) home() string {
 	return c.nc.ConnectedServerName()
 }
 
@@ -92,7 +108,8 @@ func (c *Client) Nodes() ([]Node, error) {
 
 	var nodes []Node
 	deadline := time.After(c.timeout)
-	quiet := 250 * time.Millisecond
+	// Replies over cluster routes can lag the local one a little.
+	quiet := 500 * time.Millisecond
 	for {
 		var idle <-chan time.Time
 		if len(nodes) > 0 {
@@ -264,6 +281,9 @@ const stopGrace = 30 * time.Second
 
 func (c *Client) send(method string, req models.Request) (*models.Response, error) {
 	node := c.Node()
+	if node == "" {
+		return nil, fmt.Errorf("not connected to an hxe server (%s)", c.nc.Status())
+	}
 	if !models.ValidNode(node) {
 		return nil, fmt.Errorf("invalid node name %q", node)
 	}

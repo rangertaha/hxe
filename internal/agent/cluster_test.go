@@ -6,6 +6,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/nats-io/nats-server/v2/server"
+	"github.com/nats-io/nats.go"
+	"github.com/rangertaha/hxe/internal/config"
 
 	pclient "github.com/rangertaha/hxe/internal/services/program/client"
 	"github.com/rangertaha/hxe/internal/services/program/models"
@@ -69,6 +74,7 @@ func TestCluster(t *testing.T) {
 	ports, clientPorts := all[:len(names)], all[len(names):]
 	clients := map[string]*pclient.Client{}
 	stops := map[string]func(){}
+	agents := map[string]*Agent{}
 	for i, name := range names {
 		var routes []int
 		for j, p := range ports {
@@ -76,8 +82,8 @@ func TestCluster(t *testing.T) {
 				routes = append(routes, p)
 			}
 		}
-		_, c, stop := startAgentWith(t, t.TempDir(), clusterConfig(name, clientPorts[i], ports[i], routes))
-		clients[name], stops[name] = c, stop
+		a, c, stop := startAgentWith(t, t.TempDir(), clusterConfig(name, clientPorts[i], ports[i], routes))
+		clients[name], stops[name], agents[name] = c, stop, a
 	}
 	c := clients["n1"]
 	must := mustFor(t)
@@ -173,8 +179,26 @@ func TestCluster(t *testing.T) {
 		return true
 	})
 
+	// A client of n2 that fails over to another server keeps n2 as its node.
+	nc2, err := nats.Connect(agents["n2"].URL(), nats.MaxReconnects(-1), nats.ReconnectWait(50*time.Millisecond))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nc2.Close()
+	waitFor(t, "n2 client knows the cluster", func() bool { return len(nc2.DiscoveredServers()) > 0 })
+	viaN2 := pclient.New(nc2, 2*time.Second)
+
 	// A request to a node that's down fails, and the others still list.
 	stops["n2"]()
+	waitFor(t, "n2 client reconnected elsewhere", func() bool {
+		return nc2.IsConnected() && nc2.ConnectedServerName() != "n2"
+	})
+	if node := viaN2.Node(); node != "n2" {
+		t.Errorf("after failover Node() = %q, want n2", node)
+	}
+	if _, err := viaN2.List(); err == nil {
+		t.Error("List through a failed-over client reached another node")
+	}
 	if _, err := c.On("n2").List(); err == nil || !strings.Contains(err.Error(), `node "n2"`) {
 		t.Errorf("List on a stopped node: %v", err)
 	}
@@ -195,5 +219,23 @@ func TestCluster(t *testing.T) {
 
 	if _, _, err := c.Target("bad.node:echo"); err == nil {
 		t.Error("Target accepted an invalid node name")
+	}
+}
+
+func TestClusterOptsDefaults(t *testing.T) {
+	opts := &server.Options{Host: "127.0.0.1"}
+	err := clusterOpts(opts, &config.Cluster{Routes: []string{"nats://10.0.0.2:6222"}, Username: "u", Password: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := opts.Cluster
+	if c.Name != "hxe" || c.Host != "0.0.0.0" || c.Port != config.DefaultClusterPort {
+		t.Errorf("cluster opts = %+v", c)
+	}
+	if len(opts.Routes) != 1 || opts.Routes[0].User.String() != "u:p" {
+		t.Errorf("routes = %v", opts.Routes)
+	}
+	if err := clusterOpts(opts, &config.Cluster{Routes: []string{"10.0.0.2"}}); err == nil {
+		t.Error("route without a scheme was accepted")
 	}
 }

@@ -108,6 +108,11 @@ func New(cfg *config.AgentConfig) (_ *Agent, err error) {
 			return nil, fmt.Errorf("initializing %s: %w", svc.name, err)
 		}
 	}
+	// Make sure the endpoints' subscriptions reach the server before New
+	// returns, so the first request finds them.
+	if err = a.nc.Flush(); err != nil {
+		return nil, fmt.Errorf("registering endpoints: %w", err)
+	}
 
 	if err = a.serveMetrics(); err != nil {
 		return nil, err
@@ -268,7 +273,8 @@ func clusterOpts(opts *server.Options, c *config.Cluster) error {
 		opts.Cluster.Name = "hxe"
 	}
 	if opts.Cluster.Host == "" {
-		opts.Cluster.Host = opts.Host
+		// Routes come from other machines.
+		opts.Cluster.Host = "0.0.0.0"
 	}
 	if opts.Cluster.Port == 0 {
 		opts.Cluster.Port = config.DefaultClusterPort

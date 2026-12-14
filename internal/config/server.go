@@ -47,7 +47,7 @@ type Server struct {
 // the other servers to connect to.
 type Cluster struct {
 	Name   string   `hcl:"name,optional"` // the same on every server, default "hxe"
-	Host   string   `hcl:"host,optional"` // default: the server's host
+	Host   string   `hcl:"host,optional"` // default 0.0.0.0
 	Port   int      `hcl:"port,optional"` // default 6222
 	Routes []string `hcl:"routes,optional"`
 	// Routes between servers log in with these, if set.
