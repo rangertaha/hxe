@@ -3,7 +3,7 @@
 program "web-server" {
   description = "Nginx web server"
   exec        = "nginx -g 'daemon off;'"
-  directory   = "/var/www"
+  pwd         = "/var/www"
   user        = "www-data"
   group       = "www-data"
   autostart   = true
@@ -14,7 +14,7 @@ program "web-server" {
 program "api-server" {
   description = "Go API server"
   exec        = "go run main.go"
-  directory   = "/opt/api"
+  pwd         = "/opt/api"
   user        = "api"
   group       = "api"
   autostart   = true
@@ -25,7 +25,7 @@ program "api-server" {
 program "database" {
   description = "PostgreSQL database"
   exec        = "postgres -D /var/lib/postgresql/data"
-  directory   = "/var/lib/postgresql"
+  pwd         = "/var/lib/postgresql"
   user        = "postgres"
   group       = "postgres"
   autostart   = true
@@ -36,7 +36,7 @@ program "database" {
 program "monitoring" {
   description = "Prometheus monitoring"
   exec        = "prometheus --config.file=/etc/prometheus/prometheus.yml"
-  directory   = "/opt/prometheus"
+  pwd         = "/opt/prometheus"
   user        = "prometheus"
   group       = "prometheus"
   autostart   = false

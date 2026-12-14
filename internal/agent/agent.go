@@ -16,174 +16,278 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+// Package agent runs the hxe server: an embedded NATS server, the SQLite
+// database and the services configured in agent.hcl.
 package agent
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"os"
+	"net"
+	"net/http"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/hashicorp/hcl/v2/gohcl"
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/rangertaha/hxe/internal/config"
-	"github.com/rangertaha/hxe/internal/interfaces"
+	"github.com/rangertaha/hxe/internal/db"
 	"github.com/rangertaha/hxe/internal/log"
-	"github.com/rs/zerolog"
-
 	"github.com/rangertaha/hxe/internal/services"
+	"github.com/rs/zerolog"
+	"gorm.io/gorm"
+
 	_ "github.com/rangertaha/hxe/internal/services/all"
 )
 
-// Agent is the main struct for the hxe backend
+// Agent is the hxe server.
 type Agent struct {
-	Services []interfaces.Service
-
-	conf *config.AgentConfig
-	sig  chan os.Signal
-	done chan struct{}
-	log  zerolog.Logger
-	ns   *server.Server
-	nc   *nats.Conn
+	conf     *config.AgentConfig
+	log      zerolog.Logger
+	ns       *server.Server
+	nc       *nats.Conn
+	db       *gorm.DB
+	services []namedService
+	registry *prometheus.Registry
+	http     *http.Server
 }
 
-// New creates a new Agent instance
-func New(cfg *config.AgentConfig) (agent *Agent, err error) {
-	agent = &Agent{
-		conf: cfg,
-		sig:  make(chan os.Signal, 1),
-		done: make(chan struct{}),
-		log:  log.With().Logger(),
-		// Services: make([]interfaces.Service, len(cfg.Services)),
+type namedService struct {
+	name string
+	services.Service
+}
+
+// New opens the database, starts the messaging server and initializes
+// every configured service. Call Close if Run is never called.
+func New(cfg *config.AgentConfig) (_ *Agent, err error) {
+	a := &Agent{
+		conf:     cfg,
+		log:      log.With().Str("component", "agent").Logger(),
+		registry: prometheus.NewRegistry(),
+	}
+	a.registry.MustRegister(
+		collectors.NewGoCollector(),
+		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
+	)
+	defer func() {
+		if err != nil {
+			_ = a.Close()
+		}
+	}()
+
+	a.log.Info().Str("file", cfg.DatabaseFile()).Msg("opening database")
+	if a.db, err = db.Open(cfg.DatabaseFile()); err != nil {
+		return nil, err
 	}
 
-	// Create messaging with server options
-	agent.ns, agent.nc, err = NewMessaging(&cfg.Server)
+	if a.ns, a.nc, err = newMessaging(&cfg.Server); err != nil {
+		return nil, err
+	}
+
+	if err = a.load(); err != nil {
+		return nil, err
+	}
+
+	for _, svc := range a.services {
+		if err = svc.Init(); err != nil {
+			return nil, fmt.Errorf("initializing %s: %w", svc.name, err)
+		}
+	}
+
+	if err = a.serveMetrics(); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+// serveMetrics serves Prometheus metrics on server.metrics, if set.
+func (a *Agent) serveMetrics() error {
+	addr := a.conf.Server.Metrics
+	if addr == "" || addr == "off" {
+		return nil
+	}
+	ln, err := net.Listen("tcp", addr)
 	if err != nil {
-		agent.log.Error().Err(err).Msg("failed to create messaging service")
-		return nil, err
+		return fmt.Errorf("metrics listener: %w", err)
 	}
-
-	if err = agent.Load(); err != nil {
-		return nil, err
-	}
-
-	if err = agent.Init(); err != nil {
-		return nil, err
-	}
-
-	return
-}
-
-// Init initializes the agent
-func (a *Agent) Init() (err error) {
-	a.log.Info().Msg("initializing agent")
-
-	for _, service := range a.Services {
-		service.Init()
-	}
-
+	mux := http.NewServeMux()
+	mux.Handle("/metrics", promhttp.HandlerFor(a.registry, promhttp.HandlerOpts{Registry: a.registry}))
+	a.http = &http.Server{Addr: ln.Addr().String(), Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		if err := a.http.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			a.log.Error().Err(err).Msg("metrics server")
+		}
+	}()
+	a.log.Info().Str("addr", "http://"+a.http.Addr+"/metrics").Msg("serving metrics")
 	return nil
 }
 
-func (a *Agent) Load() (err error) {
-	a.log.Info().Msg("loading services")
+// MetricsAddr is the address /metrics is served on, or "" when disabled.
+// With port 0 in the config it has the port actually picked.
+func (a *Agent) MetricsAddr() string {
+	if a.http == nil {
+		return ""
+	}
+	return a.http.Addr
+}
 
+// load creates the services listed in the config.
+func (a *Agent) load() error {
 	for _, svc := range a.conf.Services {
 		creator, err := services.Get(svc.ID)
 		if err != nil {
 			return err
 		}
 
-		srv := creator(a.nc)
-
-		diags := gohcl.DecodeBody(svc.Config, config.CtxFunctions, srv)
-		for _, diag := range diags {
-			return errors.New(diag.Error())
+		// Services decode the rest of their block; one that doesn't still
+		// gets unknown attributes rejected.
+		decoded := false
+		body := svc.Config
+		decode := func(v any) error {
+			decoded = true
+			if diags := gohcl.DecodeBody(body, config.CtxFunctions, v); diags.HasErrors() {
+				return fmt.Errorf("service %q: %s", svc.ID, diags.Error())
+			}
+			return nil
 		}
 
-		a.Services = append(a.Services, srv)
-	}
+		dir := svc.Directory
+		if dir == "" {
+			dir = svc.ID
+		}
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(a.conf.Dir(), dir)
+		}
 
+		s, err := creator(services.Deps{Conn: a.nc, DB: a.db, Dir: dir, Metrics: a.registry, Decode: decode})
+		if err != nil {
+			return fmt.Errorf("creating %s: %w", svc.ID, err)
+		}
+		if !decoded {
+			if err := decode(&struct{}{}); err != nil {
+				return err
+			}
+		}
+		a.services = append(a.services, namedService{name: svc.ID, Service: s})
+	}
 	return nil
 }
 
-// Stop the agent
-func (a *Agent) Stop() {
-	log.Info().Msg("stopping agent")
+// Run starts the services and blocks until ctx is cancelled or the process
+// gets SIGINT/SIGTERM, then shuts everything down.
+func (a *Agent) Run(ctx context.Context) error {
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
 
-	for _, service := range a.Services {
-		service.Stop()
+	a.log.Info().Str("url", a.ns.ClientURL()).Msg("starting agent")
+	var startErr error
+	for _, svc := range a.services {
+		if err := svc.Start(); err != nil {
+			startErr = fmt.Errorf("starting %s: %w", svc.name, err)
+			break
+		}
 	}
 
+	if startErr == nil {
+		<-ctx.Done()
+		a.log.Info().Msg("shutting down")
+	}
+	return errors.Join(startErr, a.Close())
 }
 
-// Start the agent
-func (a *Agent) Start() error {
-	a.log.Info().Msg("starting agent")
-
-	for _, service := range a.Services {
-		service.Start()
+// Close stops the services in reverse order and releases resources.
+func (a *Agent) Close() error {
+	var errs []error
+	for i := len(a.services) - 1; i >= 0; i-- {
+		if err := a.services[i].Stop(); err != nil {
+			errs = append(errs, fmt.Errorf("stopping %s: %w", a.services[i].name, err))
+		}
 	}
+	a.services = nil
 
-	// wg.Add(1)
-	// go func() {
-	// 	defer wg.Done()
-	// Setup signal handling
-	signal.Notify(a.sig, syscall.SIGINT, syscall.SIGTERM)
-
-	// Wait for shutdown signal
-	select {
-	case sig := <-a.sig:
-		log.Debug().Msgf("received system signal %v, initiating shutdown", sig)
-		a.Stop()
-	case <-a.done:
-		log.Debug().Msg("received done signal, initiating shutdown")
-		a.Stop()
+	if a.http != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		errs = append(errs, a.http.Shutdown(ctx))
+		cancel()
+		a.http = nil
 	}
-	// }()
-
-	// // Wait for all services to complete
-	// wg.Wait()
-	log.Debug().Msg("agent shutdown complete")
-
-	// // Close messaging service
-	a.nc.Close()
-	a.ns.Shutdown()
-
-	return nil
+	if a.nc != nil {
+		a.nc.Close()
+		a.nc = nil
+	}
+	if a.ns != nil {
+		a.ns.Shutdown()
+		a.ns.WaitForShutdown()
+		a.ns = nil
+	}
+	if a.db != nil {
+		if sqlDB, err := a.db.DB(); err == nil {
+			errs = append(errs, sqlDB.Close())
+		}
+		a.db = nil
+	}
+	return errors.Join(errs...)
 }
 
-func NewMessaging(cfg *config.Server) (ns *server.Server, nc *nats.Conn, err error) {
-	log.Info().Msg("initializing messaging service")
-	opts := &server.Options{Port: cfg.Port, Host: cfg.Host}
-	ns, err = server.NewServer(opts)
+// URL is the address clients use to reach the messaging server.
+func (a *Agent) URL() string {
+	return a.ns.ClientURL()
+}
+
+func newMessaging(cfg *config.Server) (*server.Server, *nats.Conn, error) {
+	host := cfg.Host
+	if host == "" {
+		host = config.DefaultHost
+	}
+	opts := &server.Options{
+		Host:          host,
+		Port:          cfg.Port,
+		Username:      cfg.Username,
+		Password:      cfg.Password,
+		Authorization: cfg.Token,
+		NoSigs:        true,
+	}
+	if opts.Port == 0 {
+		opts.Port = config.DefaultPort
+	}
+
+	ns, err := server.NewServer(opts)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to create messaging server: %w", err)
 	}
-	// Start server in background
+	if cfg.Debug {
+		ns.SetLoggerV2(log.MsgLogger(), true, false, false)
+	}
 	go ns.Start()
 
-	// Wait for server to be ready
 	if !ns.ReadyForConnections(5 * time.Second) {
-		return nil, nil, fmt.Errorf("server not ready for connections")
+		ns.Shutdown()
+		return nil, nil, fmt.Errorf("messaging server not ready on %s:%d", opts.Host, opts.Port)
 	}
 
-	clientOpts := []nats.Option{
+	connOpts := []nats.Option{
 		nats.Name("hxe-server"),
 		nats.InProcessServer(ns),
 		nats.FlusherTimeout(5 * time.Second),
 	}
-	nc, err = nats.Connect(ns.ClientURL(), clientOpts...)
+	// The server's own connection needs the same credentials as clients.
+	if cfg.Username != "" {
+		connOpts = append(connOpts, nats.UserInfo(cfg.Username, cfg.Password))
+	}
+	if cfg.Token != "" {
+		connOpts = append(connOpts, nats.Token(cfg.Token))
+	}
+	nc, err := nats.Connect(ns.ClientURL(), connOpts...)
 	if err != nil {
+		ns.Shutdown()
 		return nil, nil, fmt.Errorf("failed to connect to messaging server: %w", err)
 	}
-
-	log.Info().Msgf("connected to messaging server: %s", ns.ClientURL())
-
 	return ns, nc, nil
-
 }

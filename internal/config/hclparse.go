@@ -100,7 +100,7 @@ var HoursFunc = function.New(&function.Spec{
 })
 
 var DaysFunc = function.New(&function.Spec{
-	Description: "Returns the given hours",
+	Description: "Returns the given days",
 	Params: []function.Parameter{
 		{
 			Name:             "num",

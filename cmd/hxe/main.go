@@ -25,30 +25,27 @@ import (
 
 	"github.com/rangertaha/hxe/internal"
 	"github.com/rangertaha/hxe/internal/log"
+	"github.com/rangertaha/hxe/internal/shim"
 	"github.com/rs/zerolog"
 	"github.com/urfave/cli/v3"
 )
 
-// var (
-// 	CfgOption *config.Config
-// 	HxeConfig *config.Config
-// 	newAgent  *agent.Agent
-// 	hxeClient *client.Client
-// 	serverURL string
-// 	username  string
-// 	password  string
-// 	err       error
-// )
-
 func init() {
 	log.SetGlobalLevel(zerolog.ErrorLevel)
 }
-	
+
 func main() {
+	// The server re-executes this binary as a per-program shim.
+	if dir := os.Getenv(shim.EnvShim); dir != "" {
+		if err := shim.Main(dir); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
+
 	app := &cli.Command{
 		Name:                  "hxe",
-		Usage:                 "Hxe Host-based Process Execution Manager",
-		Description:           `Hxe Host-based Process Execution Manager`,
+		Usage:                 "Host eXecution Engine: run and supervise programs",
 		Version:               internal.VERSION,
 		Authors:               []any{"Rangertaha"},
 		Copyright:             "Rangertaha",
@@ -77,6 +74,8 @@ func main() {
 		Commands: []*cli.Command{
 			serverCmd,
 			programCmd,
+			topCmd,
+			mcpCmd,
 		},
 	}
 

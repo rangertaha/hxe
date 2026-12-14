@@ -16,32 +16,22 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-package interfaces
+package main
 
-import "time"
+import (
+	"context"
 
-type Status interface {
-	State() int32
-	Uptime() time.Duration
-	Message() string
-	Progress() int32
-}
+	"github.com/rangertaha/hxe/internal/tui"
+	"github.com/urfave/cli/v3"
+)
 
-type Runner interface {
-	Id() string
-	Init() error
-	Start() error
-	Stop() error
-	Fill() error
-	Test() error
-	Train() error
-	Status() Status
-}
-
-type Plugin interface {
-	Init() error
-	Stdin() error
-	Stdcmd() error
-	Stdout() error
-	Stderr() error
+var topCmd = &cli.Command{
+	Name:   "top",
+	Usage:  "Interactive view of programs: live metrics, logs and controls",
+	Flags:  clientFlags(),
+	Before: connect,
+	After:  disconnect,
+	Action: func(ctx context.Context, cmd *cli.Command) error {
+		return tui.Run(ctx, hxeClient.Programs, hxeClient.Config.Url)
+	},
 }

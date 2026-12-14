@@ -21,7 +21,6 @@ package config
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"time"
 
@@ -35,11 +34,8 @@ import (
 
 const (
 	DefaultPort        = 3143
-	DefaultHost        = "0.0.0.0"
-	DefaultBaseURL     = "nats://0.0.0.0:3143"
-	DefaultUsername    = ""
-	DefaultPassword    = ""
-	DefaultTimeout     = 30 * time.Second
+	DefaultHost        = "127.0.0.1"
+	DefaultTimeout     = 10 * time.Second
 	CLIENT_CONFIG_FILE = "client.hcl"
 )
 
@@ -87,56 +83,34 @@ func NewClientConfig(options ...func(*ClientConfig) error) (client *Client, err 
 	return client, nil
 }
 
+// ClientCliOpts applies command line flags. A flag only overrides the
+// profile's setting when it is given.
 func ClientCliOpts(ctx context.Context, cmd *cli.Command) func(c *ClientConfig) error {
 	return func(c *ClientConfig) error {
-		if cmd.String("config") != "" {
-			// if config file is provided, use it
-			c.configFile = cmd.String("config")
-			if err := ClientFileOption(c.configFile)(c); err != nil {
+		if file := cmd.String("config"); file != "" {
+			c.Clients = nil
+			if err := ClientFileOption(file)(c); err != nil {
 				return err
 			}
 		}
 
-		if cmd.String("profile") != "" {
+		if cmd.IsSet("profile") {
 			c.profile = cmd.String("profile")
 		}
 
-		for i := range c.Clients {
-
-			c.Clients[i].UseIPC = false
-			if cmd.Bool("ipc") {
-				c.Clients[i].UseIPC = true
+		for _, client := range c.Clients {
+			if cmd.IsSet("url") {
+				client.Url = cmd.String("url")
 			}
-
-			c.Clients[i].Host = DefaultHost
-			if cmd.String("host") != "" {
-				c.Clients[i].Host = cmd.String("host")
+			if cmd.IsSet("username") {
+				client.Username = cmd.String("username")
 			}
-
-			c.Clients[i].Url = DefaultBaseURL
-			if cmd.Int("port") != 0 {
-				c.Clients[i].Port = cmd.Int("port")
+			if cmd.IsSet("password") {
+				client.Password = cmd.String("password")
 			}
-
-			c.Clients[i].Username = DefaultUsername
-			if cmd.String("username") != "" {
-				c.Clients[i].Username = cmd.String("username")
+			if cmd.IsSet("timeout") {
+				client.Timeout = cmd.Duration("timeout")
 			}
-
-			c.Clients[i].Password = DefaultPassword
-			if cmd.String("password") != "" {
-				c.Clients[i].Password = cmd.String("password")
-			}
-
-			c.Clients[i].Token = ""
-			if cmd.String("token") != "" {
-				c.Clients[i].Token = cmd.String("token")
-			}
-
-			if cmd.Bool("timeout") {
-				c.Clients[i].Timeout = cmd.Duration("timeout")
-			}
-
 		}
 
 		return nil
@@ -159,11 +133,9 @@ func ClientFileOption(path string) func(*ClientConfig) (err error) {
 func ClientDefaultOptions() func(*ClientConfig) (err error) {
 	return func(c *ClientConfig) (err error) {
 		if c.configDir == "" {
-			userConfigDir, err := os.UserConfigDir()
-			if err != nil {
-				return fmt.Errorf("error getting user config directory: %w", err)
+			if c.configDir, err = UserDir(); err != nil {
+				return err
 			}
-			c.configDir = filepath.Join(userConfigDir, CONFIG_DIR)
 			if c.configFile == "" {
 				c.configFile = filepath.Join(c.configDir, CLIENT_CONFIG_FILE)
 				if err := createFileIfNotExists(c.configFile, DefaultClientConfig); err != nil {
@@ -198,22 +170,6 @@ func ClientConfigOpts(config *ClientConfig) func(*ClientConfig) (err error) {
 	}
 }
 
-// func (c *ClientConfig) Load() (err error) {
-// 	// Create config file if it doesn't exist
-// 	if c.configFile == "" {
-// 		c.configFile = filepath.Join(c.configDir, CLIENT_CONFIG_FILE)
-// 		if err := createFileIfNotExists(c.configFile, DefaultClientConfig); err != nil {
-// 			return fmt.Errorf("error creating config file: %w", err)
-// 		}
-// 	}
-
-// 	if err = hclsimple.DecodeFile(c.configFile, CtxFunctions, c); err != nil {
-// 		return fmt.Errorf("error parsing config file: %w", err)
-// 	}
-
-// 	return
-// }
-
 // Profile returns the client configuration for the specified profile name
 func (c *ClientConfig) Profile(names ...string) (*Client, error) {
 	if len(names) == 0 {
@@ -224,30 +180,40 @@ func (c *ClientConfig) Profile(names ...string) (*Client, error) {
 	for _, name := range names {
 		for _, client := range c.Clients {
 			if client.Name == name {
+				client.setDefaults()
 				return client, nil
 			}
 		}
 	}
-	return nil, fmt.Errorf("client not found")
+	return nil, fmt.Errorf("client profile %q not found", names[0])
 }
 
-func (c *Client) Options() (opts nats.Option) {
+func (c *Client) setDefaults() {
+	if c.Port == 0 {
+		c.Port = DefaultPort
+	}
+	if c.Url == "" {
+		host := c.Host
+		if host == "" || host == "0.0.0.0" || c.UseIPC {
+			host = "127.0.0.1"
+		}
+		c.Url = fmt.Sprintf("nats://%s:%d", host, c.Port)
+	}
+	if c.Timeout == 0 {
+		c.Timeout = DefaultTimeout
+	}
+}
+
+func (c *Client) Options() nats.Option {
 	return func(o *nats.Options) error {
-
-		nats.Name("hxe-client")(o)
-		// nats.InProcessServer(ns)(o),
-		nats.FlusherTimeout(c.Timeout)(o)
-
-		o.Name = c.Name
+		o.Name = "hxe-client"
 		o.Url = c.Url
+		o.Servers = []string{c.Url}
 		o.User = c.Username
 		o.Password = c.Password
 		o.Token = c.Token
 		o.Timeout = c.Timeout
-		o.Servers = []string{c.Url}
-		if c.UseIPC {
-			o.Servers = []string{"nats://localhost:4222"}
-		}
+		o.FlusherTimeout = c.Timeout
 		return nil
 	}
 }
