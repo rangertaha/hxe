@@ -1,9 +1,12 @@
 # HXE
 
 [![CI](https://github.com/rangertaha/hxe/actions/workflows/ci.yml/badge.svg)](https://github.com/rangertaha/hxe/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/rangertaha/hxe/actions/workflows/codeql.yml/badge.svg)](https://github.com/rangertaha/hxe/actions/workflows/codeql.yml)
 [![Coverage](https://img.shields.io/endpoint?url=https://rangertaha.github.io/hxe/coverage.json)](https://github.com/rangertaha/hxe/actions/workflows/docs.yml)
+[![Release](https://img.shields.io/github/v/release/rangertaha/hxe?sort=semver)](https://github.com/rangertaha/hxe/releases)
 [![Go Reference](https://pkg.go.dev/badge/github.com/rangertaha/hxe.svg)](https://pkg.go.dev/github.com/rangertaha/hxe)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/rangertaha/hxe)](go.mod)
+[![Platforms](https://img.shields.io/badge/platforms-linux%20%7C%20macos-lightgrey)](#requirements)
 [![Docs](https://img.shields.io/badge/docs-rangertaha.github.io%2Fhxe-blue)](https://rangertaha.github.io/hxe/)
 [![License](https://img.shields.io/github/license/rangertaha/hxe)](LICENSE)
 
