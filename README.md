@@ -174,7 +174,6 @@ make check   # lint, race tests, coverage and govulncheck, like CI
 * Log rotation, and forwarding to syslog and journald
 * Schedules and run history
 * TLS
-* Cluster mode: manage the programs on every host from one CLI
 
 ## License
 

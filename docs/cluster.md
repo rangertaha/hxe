@@ -31,7 +31,8 @@ server "hxe" {
   # token = "s3cr3t"     # set a login when the server listens beyond localhost
 
   cluster {
-    port     = 6222      # route port (default 6222), on host unless set here
+    port     = 6222      # route port (default 6222)
+    # host   = "10.0.0.1" # route address (default 0.0.0.0)
     routes   = ["nats://10.0.0.2:6222", "nats://10.0.0.3:6222"]
     username = "route"   # optional login for the routes
     password = "secret"
@@ -40,12 +41,16 @@ server "hxe" {
 ```
 
 The other servers have the same block with their own `node` and `host`, and routes to the rest.
-Node names must be unique and can only have letters, digits, `-` and `_`. Listing every other
+Node names must be unique and can only have letters, digits, `-` and `_`, and program names
+can't contain `:`. The route port listens on all interfaces unless `host` is set in the
+`cluster` block, so set `username` and `password`, or keep it behind a firewall. Listing every other
 server in `routes` is simplest, but one route to any member is enough to join.
 
 ## Using it
 
 The client connects to one server, and commands act on that server's node unless told otherwise.
+If that server goes down and the client reconnects to another one, commands still go to the
+first node (and fail until it's back), so they never act on a same-named program elsewhere.
 
 ![hxe nodes](images/nodes.png)
 

@@ -19,7 +19,7 @@ hxe mcp               MCP server for AI agents
 
 ## Connecting
 
-`hxe program`, `hxe tui` and `hxe mcp` read `client.hcl` from your user config directory
+`hxe program`, `hxe nodes`, `hxe tui` and `hxe mcp` read `client.hcl` from your user config directory
 (`~/.config/hxe/client.hcl` on Linux), or the file given with `--config`. Each `client` block is
 a profile, picked with `--profile`.
 

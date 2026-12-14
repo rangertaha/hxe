@@ -5,7 +5,8 @@ stateDiagram-v2
   [*] --> stopped: create
   stopped --> starting: start
   starting --> running: preExec ok, process up
-  starting --> failed: preExec failed
+  starting --> failed: preExec or spawn failed
+  starting --> stopped: stop
   running --> exited: exit 0
   running --> starting: exit non-zero, retries left
   running --> failed: exit non-zero, no retries left

@@ -47,6 +47,7 @@ the whole path from a request to a running process. Test binaries act as the shi
 
 ## Releases
 
-Pushing a `vX.Y.Z` tag runs GoReleaser: Linux and macOS archives, `.deb` and `.rpm` packages and
-checksums, with the matching `CHANGELOG.md` section as the release notes. The docs site is
-published to GitHub Pages from the same tag.
+Pushing a `vX.Y.Z` tag runs GoReleaser: Linux and macOS archives, `.deb` and `.rpm` packages,
+checksums, an SBOM for each archive and signed build provenance for every file, with the
+matching `CHANGELOG.md` section as the release notes. The same tag pushes the Docker image to
+Docker Hub and publishes the docs site to GitHub Pages.
