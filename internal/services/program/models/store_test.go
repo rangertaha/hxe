@@ -78,6 +78,7 @@ func TestRef(t *testing.T) {
 		{"web", Program{Name: "web"}},
 		{" 7 ", Program{ID: 7}}, // surrounding space is trimmed
 		{"web-2", Program{Name: "web-2"}},
+		{"99999999999999999999", Program{Name: "99999999999999999999"}}, // too big for an ID
 	} {
 		in, want := tc.in, tc.want
 		got, err := Ref(in)

@@ -37,7 +37,7 @@ func Ref(arg string) (*Program, error) {
 	if arg == "" {
 		return nil, errors.New("program ID or name is required")
 	}
-	if id, err := strconv.ParseUint(arg, 10, 64); err == nil {
+	if id, err := strconv.ParseUint(arg, 10, strconv.IntSize); err == nil {
 		return &Program{ID: uint(id)}, nil
 	}
 	return &Program{Name: arg}, nil

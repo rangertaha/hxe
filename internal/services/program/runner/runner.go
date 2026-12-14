@@ -118,7 +118,7 @@ func (r *Runner) Recover(progs []*models.Program) {
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 32)
 	for _, d := range dirs {
-		id, err := strconv.ParseUint(d.Name(), 10, 64)
+		id, err := strconv.ParseUint(d.Name(), 10, strconv.IntSize)
 		if err != nil || !d.IsDir() {
 			continue
 		}
