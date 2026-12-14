@@ -1,5 +1,13 @@
 # Metrics
 
+```mermaid
+flowchart LR
+  p["program"] -->|/proc| shim["shim<br/>samples CPU, memory"]
+  shim -->|status push| server["hxe server"]
+  server -->|"/metrics"| prom["Prometheus"]
+  server -->|"hxe.&lt;node&gt;.program.&lt;id&gt;.metrics"| tui["hxe tui, NATS clients"]
+```
+
 ## Prometheus
 
 The server serves Prometheus metrics on `server.metrics` (`127.0.0.1:9143` in the default config;
@@ -22,7 +30,7 @@ Every program metric has a `program` label with the program's name.
 |--------|------|-|
 | `hxe_program_up` | gauge | 1 if its process is running |
 | `hxe_program_state{state}` | gauge | 1 for the current state |
-| `hxe_program_starts_total` | counter | Times the process was spawned |
+| `hxe_program_starts_total` | counter | Times the process was spawned by its current shim |
 | `hxe_program_restarts_total` | counter | Automatic restarts after a failure |
 | `hxe_program_exit_code` | gauge | Exit code of the last run |
 | `hxe_program_cpu_seconds_total` | counter | User and system CPU time |

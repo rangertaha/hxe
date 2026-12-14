@@ -6,12 +6,17 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
 ### Changed
 
 - Breaking: the server and the default client profile use `127.0.0.1` instead of `0.0.0.0`.
   Set `host` in `agent.hcl` to reach the server from other machines.
 - Breaking: a relative `pwd` in a program file is relative to the file, and the server rejects
   a relative `pwd` sent directly.
+- Breaking: the server's NATS subjects start with its node name, `hxe.<node>.program.*`, for
+  requests as well as streams, so 0.1 clients can't talk to a 0.2 server.
+- Breaking: program names can't contain `:`, which separates the node in `node:name`.
 - Breaking: Go 1.26 or later is needed to build. SQLite is now pure Go
   ([ncruces/go-sqlite3](https://github.com/ncruces/go-sqlite3)), so cgo and a C compiler are no
   longer needed.
@@ -33,9 +38,12 @@ All notable changes to this project are documented in this file. The format is b
 - `retries`, `preExec` and `postExec` are run by the shim. Output is kept in memory and appended
   to `programs/logs/<name>.log`.
 - NATS authentication with `username`/`password` or `token`.
+- Cluster mode: a `cluster` block joins servers with NATS routes. `hxe nodes`, `list --all`,
+  `--node` and `node:name` refs manage programs on any of them, and so do the MCP tools.
 - `data` in `agent.hcl` sets where the database and program data are kept.
 - `.deb` and `.rpm` packages with a systemd service, and a Docker image on Docker Hub.
-- Docs site, CI, CodeQL, Dependabot, and GoReleaser releases.
+- Docs site, CI, CodeQL, Dependabot, and GoReleaser releases with checksums, SBOMs and signed
+  build provenance.
 
 ### Fixed
 
@@ -61,4 +69,5 @@ All notable changes to this project are documented in this file. The format is b
 - Database models and migrations
 - API server foundation
 
-[Unreleased]: https://github.com/rangertaha/hxe/compare/7262d73...HEAD
+[Unreleased]: https://github.com/rangertaha/hxe/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/rangertaha/hxe/compare/7262d73...v0.2.0

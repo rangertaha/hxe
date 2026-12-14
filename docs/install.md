@@ -1,5 +1,13 @@
 # Installation
 
+```mermaid
+flowchart LR
+  rel["GitHub release"] --> tar["tar.gz binary"]
+  rel --> pkg[".deb / .rpm<br/>systemd service"]
+  hub["Docker Hub"] --> img["container image"]
+  src["go install / make build"] --> bin["binary"]
+```
+
 hxe is a single static binary for Linux and macOS (amd64 and arm64). It doesn't need cgo or a
 C compiler.
 
@@ -40,6 +48,16 @@ USER hxe
 ```
 
 Programs end when the container stops, so the image's config sets `stop_on_exit = true`.
+
+## Checking a download
+
+Every release has a `checksums.txt`, an SBOM for each archive, and signed build provenance for
+each file, made by the release workflow.
+
+```bash
+sha256sum --ignore-missing -c checksums.txt
+gh attestation verify hxe_0.2.0_linux_amd64.tar.gz -R rangertaha/hxe
+```
 
 ## With Go
 

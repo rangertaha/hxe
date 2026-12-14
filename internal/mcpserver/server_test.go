@@ -35,6 +35,7 @@ func session(t *testing.T) *mcp.ClientSession {
 	os.WriteFile(file, []byte(`
 banner = false
 server "hxe" {
+  node    = "box"
   port    = -1
   metrics = "off"
 }
@@ -109,8 +110,8 @@ func TestAgentWorkflow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools.Tools) != 12 {
-		t.Errorf("got %d tools, want 12", len(tools.Tools))
+	if len(tools.Tools) != 13 {
+		t.Errorf("got %d tools, want 13", len(tools.Tools))
 	}
 
 	var created ProgramResult
@@ -165,6 +166,22 @@ func TestAgentWorkflow(t *testing.T) {
 	call(t, cs, "list_programs", nil, &list)
 	if len(list.Programs) != 1 || list.Programs[0].PID == 0 {
 		t.Fatalf("list: %+v", list)
+	}
+
+	// Cluster tools on a single node.
+	var nodes NodeList
+	call(t, cs, "list_nodes", nil, &nodes)
+	if nodes.Connected != "box" || len(nodes.Nodes) != 1 || nodes.Nodes[0].Name != "box" {
+		t.Fatalf("list_nodes: %+v", nodes)
+	}
+	call(t, cs, "list_programs", map[string]any{"all": true}, &list)
+	if len(list.Programs) != 1 || list.Programs[0].Node != "box" {
+		t.Fatalf("list all: %+v", list)
+	}
+	var got ProgramResult
+	call(t, cs, "get_program", map[string]any{"program": "box:repl"}, &got)
+	if got.Program == nil || got.Program.Name != "repl" || got.Program.Node != "box" {
+		t.Fatalf("get box:repl: %+v", got)
 	}
 
 	// Errors surface as tool errors the agent can read.

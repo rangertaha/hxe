@@ -1,9 +1,12 @@
 # HXE
 
 [![CI](https://github.com/rangertaha/hxe/actions/workflows/ci.yml/badge.svg)](https://github.com/rangertaha/hxe/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/rangertaha/hxe/actions/workflows/codeql.yml/badge.svg)](https://github.com/rangertaha/hxe/actions/workflows/codeql.yml)
 [![Coverage](https://img.shields.io/endpoint?url=https://rangertaha.github.io/hxe/coverage.json)](https://github.com/rangertaha/hxe/actions/workflows/docs.yml)
+[![Release](https://img.shields.io/github/v/release/rangertaha/hxe?sort=semver)](https://github.com/rangertaha/hxe/releases)
 [![Go Reference](https://pkg.go.dev/badge/github.com/rangertaha/hxe.svg)](https://pkg.go.dev/github.com/rangertaha/hxe)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/rangertaha/hxe)](go.mod)
+[![Platforms](https://img.shields.io/badge/platforms-linux%20%7C%20macos-lightgrey)](#requirements)
 [![Docs](https://img.shields.io/badge/docs-rangertaha.github.io%2Fhxe-blue)](https://rangertaha.github.io/hxe/)
 [![License](https://img.shields.io/github/license/rangertaha/hxe)](LICENSE)
 
@@ -18,10 +21,11 @@ lived tasks. It's inspired by [Supervisord](http://supervisord.org/), [PM2](http
 * Live CPU, memory and uptime per program, and a Prometheus `/metrics` endpoint
 * `hxe tui`, a terminal UI with live metrics, logs and controls
 * `hxe mcp`, an MCP server so AI agents can manage programs like the CLI does
+* Cluster mode: join servers on several machines and manage all their programs from any of them
 
 The server embeds [NATS](https://nats.io/). The CLI, `hxe tui` and `hxe mcp` all talk to it over NATS.
 
-![hxe tui](docs/src/images/tui.png)
+![hxe tui](docs/images/tui.png)
 
 ## Requirements
 
@@ -89,10 +93,25 @@ hxe program events          # state changes as they happen
 hxe program stats           # request counts and latency
 ```
 
-Open the terminal UI
+Open the terminal UI. It shows each program's state and metrics, and the selected program's
+logs. `i` sends a line to its stdin, `s`, `x` and `r` start, stop and restart it, and `?` lists
+the keys.
 
 ```bash
 hxe tui
+```
+
+| Sending input | A failing program's logs |
+|---|---|
+| ![hxe tui sending input](docs/images/tui-input.png) | ![hxe tui showing a failing program](docs/images/tui-failed.png) |
+
+Join servers on several machines into a cluster (see [Cluster](https://rangertaha.github.io/hxe/cluster.html)),
+then manage any of them from one
+
+```bash
+hxe nodes
+hxe program list --all
+hxe program start web-2:api
 ```
 
 Let an AI agent manage programs over MCP, for example with Claude Code
@@ -155,7 +174,6 @@ make check   # lint, race tests, coverage and govulncheck, like CI
 * Log rotation, and forwarding to syslog and journald
 * Schedules and run history
 * TLS
-* Cluster mode: manage the programs on every host from one CLI
 
 ## License
 

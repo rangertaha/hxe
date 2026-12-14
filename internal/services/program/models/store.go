@@ -2,6 +2,7 @@ package models
 
 import (
 	"path/filepath"
+	"strings"
 
 	"errors"
 	"fmt"
@@ -68,6 +69,10 @@ func (c *Store) Create(prog *Program) (*Program, *Status) {
 	}
 	if st := checkDir(prog); st != nil {
 		return nil, st
+	}
+	if strings.Contains(prog.Name, ":") {
+		// node:name refers to a program on another cluster node.
+		return nil, Errorf(400, "program name %q can't contain \":\"", prog.Name)
 	}
 
 	if existing, status := c.find(&Program{Name: prog.Name}); status.OK() {

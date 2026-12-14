@@ -1,5 +1,20 @@
 # MCP server
 
+```mermaid
+sequenceDiagram
+  participant A as AI agent
+  participant M as hxe mcp
+  participant S as hxe server
+  A->>M: start_program {"program": "web"}
+  M->>S: hxe.<node>.program.start
+  S-->>M: running, pid
+  M-->>A: result
+  A->>M: read_output {"program": "web", "after": 0, "wait_ms": 5000}
+  M->>S: hxe.<node>.program.tail
+  S-->>M: lines
+  M-->>A: lines, next_after
+```
+
 `hxe mcp` serves the [Model Context Protocol](https://modelcontextprotocol.io) on stdin and
 stdout, so AI agents can manage programs. It connects to the hxe server like the CLI does and
 takes the same connection flags.
@@ -25,7 +40,8 @@ Or in a client's JSON config:
 
 | Tool | Does |
 |------|------|
-| `list_programs` | List all programs with their state, PID, CPU, memory and uptime |
+| `list_programs` | List all programs with their state, PID, CPU, memory and uptime; `all` lists every node |
+| `list_nodes` | The servers in the cluster, and which one hxe mcp is connected to |
 | `get_program` | One program's definition, state and metrics |
 | `create_program` | Define a new program (not started) |
 | `update_program` | Replace a program's definition, matched by name |

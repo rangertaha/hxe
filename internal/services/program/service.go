@@ -81,6 +81,12 @@ func New(d services.Deps, cfg Config, r *runner.Runner) (*Service, error) {
 	if d.Conn == nil || d.DB == nil {
 		return nil, fmt.Errorf("%s: NATS connection and database are required", Name)
 	}
+	if d.Node == "" {
+		d.Node = d.Conn.ConnectedServerName()
+	}
+	if !models.ValidNode(d.Node) {
+		return nil, fmt.Errorf("%s: invalid node name %q", Name, d.Node)
+	}
 	interval := 5 * time.Second
 	if cfg.MetricsInterval != "" {
 		var err error
@@ -144,12 +150,13 @@ func (s *Service) Init() (err error) {
 		Name:        Name,
 		Version:     internal.SemVer(),
 		Description: "Program process manager",
+		Metadata:    map[string]string{"node": s.deps.Node},
 	})
 	if err != nil {
 		return fmt.Errorf("registering %s service: %w", Name, err)
 	}
 
-	group := s.micro.AddGroup("program")
+	group := s.micro.AddGroup(models.EndpointPrefix(s.deps.Node))
 	for name, h := range s.endpoints() {
 		if err := group.AddEndpoint(name, s.jsonHandler(name, h)); err != nil {
 			return fmt.Errorf("adding endpoint %s: %w", name, err)
@@ -211,7 +218,7 @@ func (s *Service) Stop() error {
 
 func (s *Service) publishOutput(prog *models.Program, lines []models.Line) {
 	if data, err := json.Marshal(lines); err == nil {
-		_ = s.deps.Conn.Publish(models.OutputSubject(models.IDString(prog.ID)), data)
+		_ = s.deps.Conn.Publish(models.OutputSubject(s.deps.Node, models.IDString(prog.ID)), data)
 	}
 }
 
@@ -222,6 +229,6 @@ func (s *Service) publishEvent(prog *models.Program, st shim.Status) {
 	}
 	s.log.Info().Str("program", prog.Name).Str("state", st.State).Int("pid", st.PID).Msg("state")
 	if data, err := json.Marshal(ev); err == nil {
-		_ = s.deps.Conn.Publish(models.EventSubject(models.IDString(prog.ID)), data)
+		_ = s.deps.Conn.Publish(models.EventSubject(s.deps.Node, models.IDString(prog.ID)), data)
 	}
 }

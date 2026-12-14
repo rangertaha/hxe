@@ -19,6 +19,6 @@ service "programs" {
   stop_on_exit = true
 
   // How often running programs' metrics are published on
-  // hxe.program.<id>.metrics. "0" turns it off.
+  // hxe.<node>.program.<id>.metrics. "0" turns it off.
   metrics_interval = "5s"
 }

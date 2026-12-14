@@ -44,32 +44,45 @@ service "programs" {
 
 func startAgent(t *testing.T, dir string) (*Agent, *pclient.Client) {
 	t.Helper()
+	a, c, _ := startAgentWith(t, dir, testConfig)
+	return a, c
+}
+
+// startAgentWith runs an agent with the given agent.hcl. stop shuts it down
+// early; it is also called at cleanup.
+func startAgentWith(t *testing.T, dir, conf string) (a *Agent, c *pclient.Client, stop func()) {
+	t.Helper()
 	file := filepath.Join(dir, "agent.hcl")
-	if err := os.WriteFile(file, []byte(testConfig), 0o644); err != nil {
+	if err := os.WriteFile(file, []byte(conf), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := config.NewAgentConfig(config.AgentFileOpts(file))
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := New(cfg)
+	a, err = New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- a.Run(ctx) }()
+	<-a.Started()
 
 	nc, err := nats.Connect(a.URL())
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		nc.Close()
-		cancel()
-		<-done
-	})
-	return a, pclient.New(nc, 5*time.Second)
+	var once sync.Once
+	stop = func() {
+		once.Do(func() {
+			nc.Close()
+			cancel()
+			<-done
+		})
+	}
+	t.Cleanup(stop)
+	return a, pclient.New(nc, 5*time.Second), stop
 }
 
 // mustFor returns a check that fails t on a transport error or a

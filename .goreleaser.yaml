@@ -54,6 +54,9 @@ nfpms:
         dst: /usr/share/doc/hxe/examples/demo.hcl
         file_info:
           mode: 0644
+    overrides:
+      rpm:
+        dependencies: [shadow-utils] # useradd in preinstall
     scripts:
       preinstall: packaging/preinstall.sh
       postinstall: packaging/postinstall.sh
@@ -61,6 +64,10 @@ nfpms:
 
 checksum:
   name_template: checksums.txt
+
+# An SPDX SBOM for each archive, made with syft.
+sboms:
+  - artifacts: archive
 
 snapshot:
   version_template: "{{ incpatch .Version }}-next"

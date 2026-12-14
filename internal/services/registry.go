@@ -22,6 +22,8 @@ type Service interface {
 
 // Deps are the shared resources handed to every service.
 type Deps struct {
+	// Node is this server's node name, used in its NATS subjects.
+	Node string
 	Conn *nats.Conn
 	DB   *gorm.DB
 	// Dir is the service's own data directory.

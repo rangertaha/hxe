@@ -103,3 +103,10 @@ func TestRelativePwdRejected(t *testing.T) {
 		t.Errorf("update with relative pwd: %v", st)
 	}
 }
+
+func TestColonInNameRejected(t *testing.T) {
+	s := newStore(t)
+	if _, st := s.Create(&Program{Name: "api:8080", Exec: "x"}); st.Code != 400 {
+		t.Errorf("create api:8080: %v", st)
+	}
+}
