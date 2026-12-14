@@ -45,6 +45,7 @@ All notable changes to this project are documented in this file. The format is b
 - Errors and warnings were never logged unless `--debug` was given.
 - Importing the config package created `test.db` in the working directory.
 - `--timeout` was read as a bool, and client flags reset the profile's host and port.
+- `path` in a program was accepted but did nothing. It's now searched before the rest of `PATH`.
 
 ### Removed
 

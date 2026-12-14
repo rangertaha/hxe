@@ -24,6 +24,7 @@ program "web" {
 | `args`        | `[]`    | Arguments added to the command. |
 | `env`         | `{}`    | Environment variables, added to the server's environment. |
 | `pwd`         |         | Working directory. |
+| `path`        |         | Directories searched before the rest of `PATH`, separated by `:`. |
 | `user`, `group` |       | Run as this user and group. The server must run as root. |
 | `preExec`     |         | Command run before each start. If it fails, the program fails. |
 | `postExec`    |         | Command run after each exit. A failure is logged. |

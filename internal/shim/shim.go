@@ -291,6 +291,19 @@ func (s *shim) command(script string, args ...string) (*exec.Cmd, error) {
 	for k, v := range prog.Env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
+	if prog.Path != "" {
+		// Prepended to PATH. When a key repeats in Env, exec uses the last.
+		path := os.Getenv("PATH")
+		if v, ok := prog.Env["PATH"]; ok {
+			path = v
+		}
+		if path != "" {
+			path = prog.Path + string(os.PathListSeparator) + path
+		} else {
+			path = prog.Path
+		}
+		cmd.Env = append(cmd.Env, "PATH="+path)
+	}
 	attr, err := sysProcAttr(prog)
 	if err != nil {
 		return nil, err

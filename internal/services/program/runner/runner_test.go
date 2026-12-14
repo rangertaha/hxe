@@ -401,3 +401,24 @@ func TestStopKillsLeftovers(t *testing.T) {
 	waitFor(t, "stopped", func() bool { return r.Status(1).Final })
 	waitFor(t, "child killed", func() bool { return syscall.Kill(pid, 0) != nil })
 }
+
+// path is searched before the rest of PATH.
+func TestPath(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "hello-hxe"), []byte("#!/bin/sh\necho found\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := newRunner(t, t.TempDir())
+	p := prog(1, "hello-hxe")
+	p.Path = bin
+	withEnv := prog(2, `echo "$PATH"`)
+	withEnv.Path = bin
+	withEnv.Env = map[string]string{"PATH": "/usr/bin:/bin"}
+	for _, p := range []*models.Program{p, withEnv} {
+		if err := r.Start(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor(t, "found", func() bool { return texts(r.Tail(1, 0, 0)) == "stdout:found" })
+	waitFor(t, "PATH", func() bool { return texts(r.Tail(2, 0, 0)) == "stdout:"+bin+":/usr/bin:/bin" })
+}
