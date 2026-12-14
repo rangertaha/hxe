@@ -149,6 +149,11 @@ func (c *Client) ListAll() ([]*models.Program, error) {
 	if err != nil {
 		return nil, err
 	}
+	return c.ListOn(nodes)
+}
+
+// ListOn lists the programs on the given nodes, the way ListAll does.
+func (c *Client) ListOn(nodes []Node) ([]*models.Program, error) {
 	var (
 		mu    sync.Mutex
 		wg    sync.WaitGroup

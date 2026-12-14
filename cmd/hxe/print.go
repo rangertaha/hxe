@@ -107,7 +107,7 @@ func printList(progs []*models.Program, withNode bool) {
 			mem = bytesHuman(m.RSSBytes)
 			up = (time.Duration(m.UptimeMs) * time.Millisecond).Truncate(time.Second).String()
 		}
-		row := table.Row{p.ID, p.Name, status(p), pid(p), cpu, mem, up, p.Exec, p.Autostart, p.Enabled}
+		row := table.Row{p.ID, p.Name, status(p), pid(p), cpu, mem, up, strings.Join(strings.Fields(p.Exec), " "), p.Autostart, p.Enabled}
 		if withNode {
 			row = append(table.Row{p.Node}, row...)
 		}

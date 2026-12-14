@@ -124,6 +124,8 @@ func (h *harness) press(keys ...string) {
 			msg = tea.KeyPressMsg{Code: tea.KeyPgUp}
 		case "pgdown":
 			msg = tea.KeyPressMsg{Code: tea.KeyPgDown}
+		case "space":
+			msg = tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
 		default:
 			r := []rune(k)[0]
 			msg = tea.KeyPressMsg{Code: r, Text: k}
@@ -180,7 +182,7 @@ func TestKeysAgainstServer(t *testing.T) {
 
 	// Start the selected program, send it a line and see it in the log pane.
 	h.press("s")
-	h.waitUntil(t, "echo running", func() bool { return m.byID[1].Status == models.StateRunning })
+	h.waitUntil(t, "echo running", func() bool { return byName(m, "echo").Status == models.StateRunning })
 	h.press("i")
 	if m.mode != modeInput {
 		t.Fatalf("mode %v after i", m.mode)
@@ -188,31 +190,33 @@ func TestKeysAgainstServer(t *testing.T) {
 	h.typeText("hello")
 	h.press("enter")
 	h.waitUntil(t, "input sent", func() bool { return strings.Contains(m.flash, "echo sent") })
-	// Live lines go through the bubbletea program, which the test doesn't
-	// run, so reload the history the way switching programs does.
-	_ = m.logSub.Unsubscribe()
-	m.logSub = nil
-	h.exec(m.followSelected())
+	// Open the logs pane. Live lines go through the bubbletea program,
+	// which the test doesn't run, so the pane shows the history it loads.
+	h.press("l")
+	if !m.showLogs || m.focus != paneLogs {
+		t.Fatalf("l: showLogs %v focus %v", m.showLogs, m.focus)
+	}
 	h.waitUntil(t, "output in log pane", func() bool {
-		return strings.Contains(strings.Join(m.logLines, "\n"), "got hello")
+		return strings.Contains(strings.Join(m.logText, "\n"), "got hello")
 	})
 
 	// Restart, then stop.
 	h.press("r")
 	h.waitUntil(t, "restarted", func() bool { return strings.Contains(m.flash, "restarted") })
 	h.press("x")
-	h.waitUntil(t, "echo stopped", func() bool { return m.byID[1].Status != models.StateRunning })
+	h.waitUntil(t, "echo stopped", func() bool { return byName(m, "echo").Status != models.StateRunning })
 
 	// Stopping a stopped program shows the error.
 	h.press("x")
 	h.waitUntil(t, "error for second stop", func() bool { return strings.HasPrefix(m.flash, "error: echo") })
 
-	// Navigation and view toggles.
+	// Back to the table, then navigation and view toggles.
+	h.press("h")
 	h.press("down")
 	if m.selected().Name != "idle" {
 		t.Errorf("after down: %s", m.selected().Name)
 	}
-	h.press("up", "G", "g", "j", "k", "o", "f", "f", "pgup", "pgdown", "l", "l", "R", "?", "x")
+	h.press("up", "G", "g", "j", "k", "o", "f", "f", "pgup", "pgdown", "space", "esc", "esc", "R", "?", "x")
 	if m.mode != modeNormal {
 		t.Errorf("help did not close: %v", m.mode)
 	}
@@ -237,11 +241,11 @@ func TestKeysAgainstServer(t *testing.T) {
 
 	// Cancelled and confirmed delete.
 	h.press("g", "d", "n")
-	if len(m.byID) != 2 || m.flash != "delete cancelled" {
-		t.Errorf("cancel delete: %d %q", len(m.byID), m.flash)
+	if len(m.progs) != 2 || m.flash != "delete cancelled" {
+		t.Errorf("cancel delete: %d %q", len(m.progs), m.flash)
 	}
 	h.press("d", "y")
-	h.waitUntil(t, "deleted", func() bool { return len(m.byID) == 1 })
+	h.waitUntil(t, "deleted", func() bool { return len(m.progs) == 1 })
 
 	// Input mode can be left with esc.
 	h.press("i", "esc")
@@ -253,4 +257,13 @@ func TestKeysAgainstServer(t *testing.T) {
 	if _, cmd := m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"}); cmd == nil {
 		t.Error("q did not quit")
 	}
+}
+
+func byName(m *model, name string) *models.Program {
+	for _, p := range m.progs {
+		if p.Name == name {
+			return p
+		}
+	}
+	return &models.Program{}
 }
