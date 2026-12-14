@@ -30,8 +30,22 @@ The server embeds [NATS](https://nats.io/). The CLI, `hxe tui` and `hxe mcp` all
 
 ## Installation
 
-Download a binary, `.deb` or `.rpm` from the [releases](https://github.com/rangertaha/hxe/releases), or
-install it with Go
+Download a binary, `.deb` or `.rpm` from the [releases](https://github.com/rangertaha/hxe/releases).
+The packages install a systemd service
+
+```bash
+sudo dpkg -i hxe_*_linux_amd64.deb
+sudo systemctl enable --now hxe
+```
+
+Run it with Docker
+
+```bash
+docker run -d --name hxe -p 127.0.0.1:3143:3143 -v hxe:/var/lib/hxe rangertaha/hxe
+docker exec hxe hxe program list
+```
+
+Install it with Go
 
 ```bash
 go install github.com/rangertaha/hxe/cmd/hxe@latest

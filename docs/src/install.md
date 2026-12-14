@@ -12,7 +12,34 @@ Download an archive, or a `.deb` or `.rpm` package, from the
 sudo dpkg -i hxe_*_linux_amd64.deb
 # or
 sudo rpm -i hxe_*_linux_amd64.rpm
+
+sudo systemctl enable --now hxe
 ```
+
+The packages install the `hxe` systemd service; see [Running it as a service](server.md#running-it-as-a-service).
+
+## Docker
+
+The image runs the server, with its data in the `/var/lib/hxe` volume.
+
+```bash
+docker run -d --name hxe -p 127.0.0.1:3143:3143 -p 127.0.0.1:9143:9143 \
+  -v hxe:/var/lib/hxe rangertaha/hxe
+docker exec hxe hxe program list
+```
+
+It listens on all interfaces inside the container and has no login set, so publish the ports on
+`127.0.0.1` as above, or mount your own `/etc/hxe/agent.hcl` with a password or token. Programs
+run with the image's `/bin/sh` (Alpine). To run programs that need more, build on it:
+
+```dockerfile
+FROM rangertaha/hxe
+USER root
+RUN apk add --no-cache python3
+USER hxe
+```
+
+Programs end when the container stops, so the image's config sets `stop_on_exit = true`.
 
 ## With Go
 

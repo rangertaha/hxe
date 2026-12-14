@@ -1,0 +1,18 @@
+[Unit]
+Description=hxe program supervisor
+Documentation=https://rangertaha.github.io/hxe/
+After=network.target
+
+[Service]
+User=hxe
+Group=hxe
+ExecStart=/usr/bin/hxe server --config /etc/hxe/agent.hcl
+Restart=on-failure
+StateDirectory=hxe
+StateDirectoryMode=0700
+# Only stop the server: programs keep running and the next server reattaches
+# to them. Set stop_on_exit = true in agent.hcl to stop them with it.
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target

@@ -35,8 +35,29 @@ nfpms:
     formats: [deb, rpm]
     bindir: /usr/bin
     contents:
+      - src: packaging/agent.hcl
+        dst: /etc/hxe/agent.hcl
+        type: config|noreplace
+        file_info:
+          mode: 0644
+      - src: packaging/hxe.service
+        dst: /usr/lib/systemd/system/hxe.service
+        file_info:
+          mode: 0644
+      - dst: /var/lib/hxe
+        type: dir
+        file_info:
+          mode: 0700
+          owner: hxe
+          group: hxe
       - src: examples/configs/demo.hcl
         dst: /usr/share/doc/hxe/examples/demo.hcl
+        file_info:
+          mode: 0644
+    scripts:
+      preinstall: packaging/preinstall.sh
+      postinstall: packaging/postinstall.sh
+      preremove: packaging/preremove.sh
 
 checksum:
   name_template: checksums.txt

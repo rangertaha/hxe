@@ -33,7 +33,9 @@ All notable changes to this project are documented in this file. The format is b
 - `retries`, `preExec` and `postExec` are run by the shim. Output is kept in memory and appended
   to `programs/logs/<name>.log`.
 - NATS authentication with `username`/`password` or `token`.
-- Docs site, CI, CodeQL, Dependabot, and GoReleaser releases with `.deb` and `.rpm` packages.
+- `data` in `agent.hcl` sets where the database and program data are kept.
+- `.deb` and `.rpm` packages with a systemd service, and a Docker image on Docker Hub.
+- Docs site, CI, CodeQL, Dependabot, and GoReleaser releases.
 
 ### Fixed
 

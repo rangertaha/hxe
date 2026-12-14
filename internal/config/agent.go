@@ -46,6 +46,10 @@ type (
 		Debug   bool   `hcl:"debug,optional"`
 		Version string `hcl:"version,optional"`
 		Banner  bool   `hcl:"banner,optional"`
+		// Data is where the database and program state are kept. A relative
+		// path is relative to the config file. Defaults to the config file's
+		// directory.
+		Data string `hcl:"data,optional"`
 
 		Server   Server     `hcl:"server,block"`
 		Services []*Service `hcl:"service,block"`
@@ -88,7 +92,7 @@ func AgentCliOpts(ctx context.Context, cmd *cli.Command) func(c *AgentConfig) er
 }
 
 // AgentFileOpts loads the agent config from path. Data (database, logs) is
-// kept next to the config file.
+// kept next to the config file unless data is set.
 func AgentFileOpts(path string) func(*AgentConfig) error {
 	return func(c *AgentConfig) error {
 		if path == "" {
@@ -128,14 +132,20 @@ func (c *AgentConfig) decode() error {
 	return nil
 }
 
-// Dir is the directory holding the config file and the agent's data.
+// Dir is the directory holding the agent's data.
 func (c *AgentConfig) Dir() string {
-	return c.configDir
+	if c.Data == "" {
+		return c.configDir
+	}
+	if filepath.IsAbs(c.Data) {
+		return c.Data
+	}
+	return filepath.Join(c.configDir, c.Data)
 }
 
 // DatabaseFile is the path of the agent's SQLite database.
 func (c *AgentConfig) DatabaseFile() string {
-	return filepath.Join(c.configDir, AGENT_DB_FILE)
+	return filepath.Join(c.Dir(), AGENT_DB_FILE)
 }
 
 // UserDir is the default hxe config directory, e.g. ~/.config/hxe.

@@ -2,6 +2,7 @@ package config
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -231,4 +232,29 @@ t = date("2024/02/29")
 
 func decodeTest(file string, v any) error {
 	return hclsimple.DecodeFile(file, CtxFunctions, v)
+}
+
+func TestAgentDataDir(t *testing.T) {
+	dir := t.TempDir()
+	for data, want := range map[string]string{
+		"":             dir,
+		"state":        filepath.Join(dir, "state"),
+		"/var/lib/hxe": "/var/lib/hxe",
+	} {
+		file := filepath.Join(dir, "agent.hcl")
+		body := "server \"hxe\" {}\n"
+		if data != "" {
+			body = fmt.Sprintf("data = %q\n", data) + body
+		}
+		if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := NewAgentConfig(AgentFileOpts(file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Dir() != want || c.DatabaseFile() != filepath.Join(want, AGENT_DB_FILE) {
+			t.Errorf("data %q: dir %q, db %q", data, c.Dir(), c.DatabaseFile())
+		}
+	}
 }

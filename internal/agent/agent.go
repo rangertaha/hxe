@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"os/signal"
 	"path/filepath"
 	"syscall"
@@ -82,6 +83,9 @@ func New(cfg *config.AgentConfig) (_ *Agent, err error) {
 		}
 	}()
 
+	if err = os.MkdirAll(cfg.Dir(), 0o700); err != nil {
+		return nil, fmt.Errorf("data directory: %w", err)
+	}
 	a.log.Info().Str("file", cfg.DatabaseFile()).Msg("opening database")
 	if a.db, err = db.Open(cfg.DatabaseFile()); err != nil {
 		return nil, err
