@@ -62,21 +62,55 @@ const (
 	Stderr = "stderr"
 )
 
-// NATS subjects programs publish on. Use "*" as the ID to follow all.
+// NATS subjects. Every server serves its endpoints on
+// hxe.<node>.program.<method> and publishes, for each program,
 //
-//	hxe.program.<id>.output   a JSON array of Lines per message
-//	hxe.program.<id>.metrics  a Program with Status and Metrics, periodically
-//	hxe.program.<id>.events   an Event per state change
-func OutputSubject(id string) string  { return "hxe.program." + id + ".output" }
-func MetricsSubject(id string) string { return "hxe.program." + id + ".metrics" }
-func EventSubject(id string) string   { return "hxe.program." + id + ".events" }
+//	hxe.<node>.program.<id>.output   a JSON array of Lines per message
+//	hxe.<node>.program.<id>.metrics  a Program with Status and Metrics, periodically
+//	hxe.<node>.program.<id>.events   an Event per state change
+//
+// Use "*" as the node or ID to follow all of them.
+func EndpointPrefix(node string) string     { return "hxe." + node + ".program" }
+func OutputSubject(node, id string) string  { return streamSubject(node, id, "output") }
+func MetricsSubject(node, id string) string { return streamSubject(node, id, "metrics") }
+func EventSubject(node, id string) string   { return streamSubject(node, id, "events") }
+
+func streamSubject(node, id, kind string) string {
+	return "hxe." + node + ".program." + id + "." + kind
+}
+
+// SubjectNode returns the node of a subject built by the functions above.
+func SubjectNode(subject string) string {
+	node, _, _ := strings.Cut(strings.TrimPrefix(subject, "hxe."), ".")
+	return node
+}
+
+// ValidNode reports whether name can be used as a node name: letters,
+// digits, "-" and "_".
+func ValidNode(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, r := range name {
+		if !NodeRune(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// NodeRune reports whether r can be used in a node name.
+func NodeRune(r rune) bool {
+	return r == '-' || r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'
+}
 
 // IDString formats a program ID for the subject helpers.
 func IDString(id uint) string { return strconv.FormatUint(uint64(id), 10) }
 
 // Event is a program state change.
 type Event struct {
-	Time     int64  `json:"time"` // unix milliseconds
+	Node     string `json:"node,omitempty"` // set by the client
+	Time     int64  `json:"time"`           // unix milliseconds
 	Program  string `json:"program"`
 	ID       uint   `json:"id"`
 	State    string `json:"state"`

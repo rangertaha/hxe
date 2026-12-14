@@ -25,7 +25,8 @@ Or in a client's JSON config:
 
 | Tool | Does |
 |------|------|
-| `list_programs` | List all programs with their state, PID, CPU, memory and uptime |
+| `list_programs` | List all programs with their state, PID, CPU, memory and uptime; `all` lists every node |
+| `list_nodes` | The servers in the cluster, and which one hxe mcp is connected to |
 | `get_program` | One program's definition, state and metrics |
 | `create_program` | Define a new program (not started) |
 | `update_program` | Replace a program's definition, matched by name |

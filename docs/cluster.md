@@ -1,0 +1,60 @@
+# Cluster
+
+hxe servers on several machines can be joined into a cluster. Each server still runs its own
+programs, with its own database, and any client connected to one of them can manage the programs
+on all of them.
+
+## Setup
+
+Give each server a `node` name and a `cluster` block that lists the others. The servers connect to
+each other with [NATS routes](https://docs.nats.io/running-a-nats-service/configuration/clustering)
+on the cluster port.
+
+```hcl
+server "hxe" {
+  node = "web-1"         # default: the host name
+  host = "10.0.0.1"
+  port = 3143
+  # token = "s3cr3t"     # set a login when the server listens beyond localhost
+
+  cluster {
+    port     = 6222      # route port (default 6222), on host unless set here
+    routes   = ["nats://10.0.0.2:6222", "nats://10.0.0.3:6222"]
+    username = "route"   # optional login for the routes
+    password = "secret"
+  }
+}
+```
+
+The other servers have the same block with their own `node` and `host`, and routes to the rest.
+Node names must be unique and can only have letters, digits, `-` and `_`. Listing every other
+server in `routes` is simplest, but one route to any member is enough to join.
+
+## Using it
+
+The client connects to one server, and commands act on that server's node unless told otherwise.
+
+```bash
+hxe nodes                          # the servers in the cluster
+hxe program list --all             # programs on every node, with a NODE column
+hxe program start web-2:api        # node:name or node:id
+hxe program logs -f web-3:worker
+hxe program --node web-2 create programs.hcl
+hxe program events --all           # state changes from every node
+```
+
+`--node` works with every `program` command, and with `hxe tui` and `hxe mcp`. In `hxe mcp`,
+`list_nodes` shows the servers, program arguments take `node:name`, `list_programs` takes
+`all`, and `create_program` and `load_program_file` take `node`.
+
+`list --all` asks every node at once. A node that is down drops out of the list. A node that
+answers discovery but not the list within the timeout is reported as an error after the
+programs of the others.
+
+## How it works
+
+Each server registers its endpoints and streams under its node name, `hxe.<node>.program.*`
+(see [How it works](architecture.md#requests)), so a request for a node always reaches that
+server wherever the client is connected. The NATS server name is the node name, which is how a
+client knows the node it's connected to. `hxe nodes` sends a `$SRV.PING.programs` and collects
+the replies, each of which has the node name in its metadata.

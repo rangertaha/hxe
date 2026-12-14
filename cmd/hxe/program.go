@@ -54,12 +54,20 @@ var programCmd = &cli.Command{
 		{
 			Name:  "list",
 			Usage: "List all programs and their status",
+			Flags: []cli.Flag{
+				&cli.BoolFlag{Name: "all", Aliases: []string{"a"}, Usage: "List the programs on every node in the cluster"},
+			},
 			Action: func(ctx context.Context, cmd *cli.Command) error {
+				if cmd.Bool("all") {
+					progs, err := hxeClient.Programs.ListAll()
+					printList(progs, true)
+					return err
+				}
 				resp, err := hxeClient.Programs.List()
 				if err = check(resp, err); err != nil {
 					return err
 				}
-				printList(resp.Programs)
+				printList(resp.Programs, false)
 				return nil
 			},
 		},
@@ -81,21 +89,21 @@ var logsCmd = &cli.Command{
 	Name:      "logs",
 	Aliases:   []string{"tail"},
 	Usage:     "Show a program's recent output, and follow it with -f",
-	ArgsUsage: "<id|name>",
+	ArgsUsage: "<[node:]id|name>",
 	Flags: []cli.Flag{
 		&cli.IntFlag{Name: "lines", Aliases: []string{"n"}, Value: 50, Usage: "Lines of history to show (0 for all buffered)"},
 		&cli.BoolFlag{Name: "follow", Aliases: []string{"f"}, Usage: "Keep streaming new output"},
 		&cli.BoolFlag{Name: "stream", Usage: "Prefix lines with their stream (stdout/stderr)"},
 	},
 	Action: func(ctx context.Context, cmd *cli.Command) error {
-		ref, err := models.Ref(cmd.Args().First())
+		c, ref, err := hxeClient.Programs.Target(cmd.Args().First())
 		if err != nil {
 			return err
 		}
 
 		// Resolve the ID first so we can subscribe before reading history,
 		// then skip lines already printed.
-		resp, err := hxeClient.Programs.Get(ref)
+		resp, err := c.Get(ref)
 		if err = check(resp, err); err != nil {
 			return err
 		}
@@ -114,14 +122,14 @@ var logsCmd = &cli.Command{
 
 		live := make(chan models.Line, 1024)
 		if cmd.Bool("follow") {
-			sub, err := hxeClient.Programs.Follow(models.IDString(id), func(l models.Line) { live <- l })
+			sub, err := c.Follow(models.IDString(id), func(l models.Line) { live <- l })
 			if err != nil {
 				return err
 			}
 			defer func() { _ = sub.Unsubscribe() }()
 		}
 
-		resp, err = hxeClient.Programs.Tail(&models.Program{ID: id}, cmd.Int("lines"), 0)
+		resp, err = c.Tail(&models.Program{ID: id}, cmd.Int("lines"), 0)
 		if err = check(resp, err); err != nil {
 			return err
 		}
@@ -153,12 +161,12 @@ var logsCmd = &cli.Command{
 var sendCmd = &cli.Command{
 	Name:      "send",
 	Usage:     "Send text to a program's stdin (from args, or line by line from stdin)",
-	ArgsUsage: "<id|name> [text...]",
+	ArgsUsage: "<[node:]id|name> [text...]",
 	Flags: []cli.Flag{
 		&cli.BoolFlag{Name: "no-newline", Aliases: []string{"N"}, Usage: "Do not append a newline"},
 	},
 	Action: func(ctx context.Context, cmd *cli.Command) error {
-		ref, err := models.Ref(cmd.Args().First())
+		c, ref, err := hxeClient.Programs.Target(cmd.Args().First())
 		if err != nil {
 			return err
 		}
@@ -167,7 +175,7 @@ var sendCmd = &cli.Command{
 			nl = ""
 		}
 		send := func(text string) error {
-			resp, err := hxeClient.Programs.Input(ref, text+nl)
+			resp, err := c.Input(ref, text+nl)
 			return check(resp, err)
 		}
 
@@ -187,23 +195,34 @@ var sendCmd = &cli.Command{
 var eventsCmd = &cli.Command{
 	Name:      "events",
 	Usage:     "Stream program state changes",
-	ArgsUsage: "[id|name]",
+	ArgsUsage: "[[node:]id|name]",
+	Flags: []cli.Flag{
+		&cli.BoolFlag{Name: "all", Aliases: []string{"a"}, Usage: "Stream the events of every node in the cluster"},
+	},
 	Action: func(ctx context.Context, cmd *cli.Command) error {
-		id := "*"
+		id, c := "*", hxeClient.Programs
+		if cmd.Bool("all") {
+			c = c.On("*")
+		}
 		if arg := cmd.Args().First(); arg != "" {
-			ref, err := models.Ref(arg)
-			if err != nil {
+			var ref *models.Program
+			var err error
+			if c, ref, err = hxeClient.Programs.Target(arg); err != nil {
 				return err
 			}
-			resp, err := hxeClient.Programs.Get(ref)
+			resp, err := c.Get(ref)
 			if err = check(resp, err); err != nil {
 				return err
 			}
 			id = models.IDString(resp.Programs[0].ID)
 		}
 
-		sub, err := hxeClient.Programs.Events(id, func(ev models.Event) {
-			line := fmt.Sprintf("%s  %-20s %-9s", time.UnixMilli(ev.Time).Format(time.DateTime), ev.Program, ev.State)
+		sub, err := c.Events(id, func(ev models.Event) {
+			name := ev.Program
+			if cmd.Bool("all") {
+				name = ev.Node + ":" + name
+			}
+			line := fmt.Sprintf("%s  %-20s %-9s", time.UnixMilli(ev.Time).Format(time.DateTime), name, ev.State)
 			if ev.PID != 0 {
 				line += fmt.Sprintf(" pid=%d", ev.PID)
 			}
@@ -250,17 +269,17 @@ func refCommand(name, usage string, call programCall) *cli.Command {
 	return &cli.Command{
 		Name:      name,
 		Usage:     usage,
-		ArgsUsage: "<id|name>...",
+		ArgsUsage: "<[node:]id|name>...",
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			if cmd.Args().Len() == 0 {
 				return errors.New("at least one program ID or name is required")
 			}
 			var errs []error
 			for _, arg := range cmd.Args().Slice() {
-				ref, err := models.Ref(arg)
+				c, ref, err := hxeClient.Programs.Target(arg)
 				if err == nil {
 					var resp *models.Response
-					resp, err = call(hxeClient.Programs, ref)
+					resp, err = call(c, ref)
 					if err = check(resp, err); err == nil {
 						printDetail(resp.Programs)
 					}
@@ -322,6 +341,7 @@ func clientFlags() []cli.Flag {
 		&cli.StringFlag{Name: "username", Aliases: []string{"u"}, Usage: "Username for authentication"},
 		&cli.StringFlag{Name: "password", Usage: "Password for authentication"},
 		&cli.DurationFlag{Name: "timeout", Value: 10 * time.Second, Usage: "Timeout for requests"},
+		&cli.StringFlag{Name: "node", Usage: "Cluster node to manage (default: the one connected to)"},
 	}
 }
 
@@ -331,8 +351,32 @@ func connect(ctx context.Context, cmd *cli.Command) (context.Context, error) {
 	if err != nil {
 		return ctx, err
 	}
-	hxeClient, err = client.New(conf)
-	return ctx, err
+	if hxeClient, err = client.New(conf); err != nil {
+		return ctx, err
+	}
+	if node := cmd.String("node"); node != "" {
+		if !models.ValidNode(node) {
+			return ctx, fmt.Errorf("invalid node name %q", node)
+		}
+		hxeClient.Programs = hxeClient.Programs.On(node)
+	}
+	return ctx, nil
+}
+
+var nodesCmd = &cli.Command{
+	Name:   "nodes",
+	Usage:  "List the hxe servers in the cluster",
+	Flags:  clientFlags(),
+	Before: connect,
+	After:  disconnect,
+	Action: func(ctx context.Context, cmd *cli.Command) error {
+		nodes, err := hxeClient.Programs.Nodes()
+		if err != nil {
+			return err
+		}
+		printNodes(nodes, hxeClient.Programs.On("").Node())
+		return nil
+	},
 }
 
 func disconnect(ctx context.Context, cmd *cli.Command) error {

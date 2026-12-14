@@ -24,8 +24,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/rangertaha/hxe/internal/services/program/models"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -50,6 +52,7 @@ import (
 
 // Agent is the hxe server.
 type Agent struct {
+	started  chan struct{} // closed by Run once services have started
 	conf     *config.AgentConfig
 	log      zerolog.Logger
 	ns       *server.Server
@@ -69,6 +72,7 @@ type namedService struct {
 // every configured service. Call Close if Run is never called.
 func New(cfg *config.AgentConfig) (_ *Agent, err error) {
 	a := &Agent{
+		started:  make(chan struct{}),
 		conf:     cfg,
 		log:      log.With().Str("component", "agent").Logger(),
 		registry: prometheus.NewRegistry(),
@@ -170,7 +174,7 @@ func (a *Agent) load() error {
 			dir = filepath.Join(a.conf.Dir(), dir)
 		}
 
-		s, err := creator(services.Deps{Conn: a.nc, DB: a.db, Dir: dir, Metrics: a.registry, Decode: decode})
+		s, err := creator(services.Deps{Node: a.conf.Server.NodeName(), Conn: a.nc, DB: a.db, Dir: dir, Metrics: a.registry, Decode: decode})
 		if err != nil {
 			return fmt.Errorf("creating %s: %w", svc.ID, err)
 		}
@@ -186,6 +190,10 @@ func (a *Agent) load() error {
 
 // Run starts the services and blocks until ctx is cancelled or the process
 // gets SIGINT/SIGTERM, then shuts everything down.
+// Started is closed once Run has started the services (autostart programs
+// launched), or failed to.
+func (a *Agent) Started() <-chan struct{} { return a.started }
+
 func (a *Agent) Run(ctx context.Context) error {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -198,6 +206,7 @@ func (a *Agent) Run(ctx context.Context) error {
 			break
 		}
 	}
+	close(a.started)
 
 	if startErr == nil {
 		<-ctx.Done()
@@ -245,12 +254,50 @@ func (a *Agent) URL() string {
 	return a.ns.ClientURL()
 }
 
+// clusterOpts sets the NATS route listener and the routes to the other
+// servers.
+func clusterOpts(opts *server.Options, c *config.Cluster) error {
+	opts.Cluster = server.ClusterOpts{
+		Name:     c.Name,
+		Host:     c.Host,
+		Port:     c.Port,
+		Username: c.Username,
+		Password: c.Password,
+	}
+	if opts.Cluster.Name == "" {
+		opts.Cluster.Name = "hxe"
+	}
+	if opts.Cluster.Host == "" {
+		opts.Cluster.Host = opts.Host
+	}
+	if opts.Cluster.Port == 0 {
+		opts.Cluster.Port = config.DefaultClusterPort
+	}
+	for _, r := range c.Routes {
+		u, err := url.Parse(r)
+		if err != nil || u.Host == "" {
+			return fmt.Errorf("cluster route %q: want nats://host:port", r)
+		}
+		if u.User == nil && c.Username != "" {
+			u.User = url.UserPassword(c.Username, c.Password)
+		}
+		opts.Routes = append(opts.Routes, u)
+	}
+	return nil
+}
+
 func newMessaging(cfg *config.Server) (*server.Server, *nats.Conn, error) {
 	host := cfg.Host
 	if host == "" {
 		host = config.DefaultHost
 	}
+	node := cfg.NodeName()
+	if !models.ValidNode(node) {
+		return nil, nil, fmt.Errorf("node name %q may only have letters, digits, - and _", node)
+	}
 	opts := &server.Options{
+		// Clients find the node they are connected to from this name.
+		ServerName:    node,
 		Host:          host,
 		Port:          cfg.Port,
 		Username:      cfg.Username,
@@ -260,6 +307,11 @@ func newMessaging(cfg *config.Server) (*server.Server, *nats.Conn, error) {
 	}
 	if opts.Port == 0 {
 		opts.Port = config.DefaultPort
+	}
+	if c := cfg.Cluster; c != nil {
+		if err := clusterOpts(opts, c); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	ns, err := server.NewServer(opts)

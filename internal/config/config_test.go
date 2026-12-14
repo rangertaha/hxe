@@ -258,3 +258,18 @@ func TestAgentDataDir(t *testing.T) {
 		}
 	}
 }
+
+func TestNodeName(t *testing.T) {
+	if got := (&Server{Node: "web-1"}).NodeName(); got != "web-1" {
+		t.Errorf("NodeName = %q", got)
+	}
+	got := (&Server{}).NodeName()
+	for _, r := range got {
+		if r == '.' || r == ' ' || r == '*' || r == '>' {
+			t.Errorf("host-derived node name %q has %q", got, r)
+		}
+	}
+	if got == "" {
+		t.Error("empty node name")
+	}
+}

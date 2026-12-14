@@ -23,7 +23,11 @@ on this host, identified by numeric ID or by name.
 Typical flow: list_programs to see what exists and its state, then start/stop/restart.
 To watch a program, call read_output with after=0, then pass back next_after to get only
 new lines; set wait_ms to wait for output instead of polling. send_input writes to the
-program's stdin. Programs keep running when the hxe server restarts.`
+program's stdin. Programs keep running when the hxe server restarts.
+
+In a cluster of hxe servers, list_nodes shows them. Tools act on the server hxe mcp is
+connected to; refer to a program on another node as node:name (or node:id), list every
+node's programs with list_programs all=true, and pass node to create_program.`
 
 // New returns an MCP server whose tools act through c.
 func New(c *pclient.Client) *mcp.Server {
@@ -33,6 +37,8 @@ func New(c *pclient.Client) *mcp.Server {
 
 	mcp.AddTool(s, &mcp.Tool{Name: "list_programs", Description: "List all programs with their state, PID, CPU, memory and uptime.",
 		Annotations: readOnly}, t.list)
+	mcp.AddTool(s, &mcp.Tool{Name: "list_nodes", Description: "List the hxe servers (nodes) in the cluster, or just this one.",
+		Annotations: readOnly}, t.nodes)
 	mcp.AddTool(s, &mcp.Tool{Name: "get_program", Description: "Show one program's full definition, state and metrics.",
 		Annotations: readOnly}, t.get)
 	mcp.AddTool(s, &mcp.Tool{Name: "create_program", Description: "Define a new program. It is not started; call start_program."}, t.create)
@@ -60,12 +66,22 @@ type tools struct{ c *pclient.Client }
 // Inputs and outputs
 
 type Ref struct {
-	Program string `json:"program" jsonschema:"program ID or name"`
+	Program string `json:"program" jsonschema:"program ID or name; node:name for a program on another cluster node"`
+}
+
+type ListArgs struct {
+	All bool `json:"all,omitempty" jsonschema:"list the programs on every node in the cluster"`
+}
+
+type NodeList struct {
+	Nodes     []pclient.Node `json:"nodes"`
+	Connected string         `json:"connected" jsonschema:"the node hxe mcp is connected to"`
 }
 
 type Empty struct{}
 
 type ProgramDef struct {
+	Node        string            `json:"node,omitempty" jsonschema:"cluster node to put it on (default: the connected server)"`
 	Name        string            `json:"name" jsonschema:"unique program name"`
 	Exec        string            `json:"exec" jsonschema:"command to run, interpreted by /bin/sh"`
 	Description string            `json:"description,omitempty"`
@@ -90,6 +106,7 @@ func (d ProgramDef) program() *models.Program {
 }
 
 type Program struct {
+	Node        string          `json:"node,omitempty"`
 	ID          uint            `json:"id"`
 	Name        string          `json:"name"`
 	Description string          `json:"description,omitempty"`
@@ -105,13 +122,14 @@ type Program struct {
 
 func summarize(p *models.Program) Program {
 	return Program{
-		ID: p.ID, Name: p.Name, Description: p.Desc, Exec: p.Exec, Status: p.Status, PID: p.PID,
+		Node: p.Node, ID: p.ID, Name: p.Name, Description: p.Desc, Exec: p.Exec, Status: p.Status, PID: p.PID,
 		ExitCode: p.ExitCode, Restarts: p.Restarts, Enabled: p.Enabled, Autostart: p.Autostart, Metrics: p.Metrics,
 	}
 }
 
 type ProgramList struct {
 	Programs []Program `json:"programs"`
+	Errors   []string  `json:"errors,omitempty" jsonschema:"nodes that could not be listed"`
 }
 
 // Detail is a program's full definition plus its state.
@@ -143,13 +161,13 @@ type ProgramResult struct {
 }
 
 type InputArgs struct {
-	Program   string `json:"program" jsonschema:"program ID or name"`
+	Program   string `json:"program" jsonschema:"program ID or name; node:name for a program on another cluster node"`
 	Text      string `json:"text" jsonschema:"text to write"`
 	NoNewline bool   `json:"no_newline,omitempty" jsonschema:"do not append a newline"`
 }
 
 type OutputArgs struct {
-	Program string `json:"program" jsonschema:"program ID or name"`
+	Program string `json:"program" jsonschema:"program ID or name; node:name for a program on another cluster node"`
 	Lines   int    `json:"lines,omitempty" jsonschema:"most lines to return (default 100): the newest, or with after, the oldest after the cursor"`
 	After   uint64 `json:"after,omitempty" jsonschema:"only lines after this cursor (next_after of a previous call)"`
 	WaitMs  int    `json:"wait_ms,omitempty" jsonschema:"wait up to this long for new lines (max 30000)"`
@@ -163,6 +181,7 @@ type OutputResult struct {
 }
 
 type LoadArgs struct {
+	Node   string `json:"node,omitempty" jsonschema:"cluster node to put them on (default: the connected server)"`
 	Path   string `json:"path" jsonschema:"path of an HCL program file on the machine running hxe mcp"`
 	Update bool   `json:"update,omitempty" jsonschema:"update existing programs instead of creating"`
 }
@@ -191,29 +210,60 @@ func first(resp *models.Response) *models.Program {
 	return resp.Programs[0]
 }
 
-func (t *tools) list(ctx context.Context, _ *mcp.CallToolRequest, _ Empty) (*mcp.CallToolResult, ProgramList, error) {
-	resp, err := check(t.c.List())
-	if err != nil {
-		return nil, ProgramList{}, err
-	}
+func (t *tools) list(ctx context.Context, _ *mcp.CallToolRequest, in ListArgs) (*mcp.CallToolResult, ProgramList, error) {
 	out := ProgramList{Programs: []Program{}}
-	for _, p := range resp.Programs {
+	var progs []*models.Program
+	if in.All {
+		var err error
+		progs, err = t.c.ListAll()
+		if err != nil {
+			if len(progs) == 0 {
+				return nil, ProgramList{}, err
+			}
+			// Some nodes answered: return what they have.
+			out.Errors = strings.Split(err.Error(), "\n")
+		}
+	} else {
+		resp, err := check(t.c.List())
+		if err != nil {
+			return nil, ProgramList{}, err
+		}
+		progs = resp.Programs
+	}
+	for _, p := range progs {
 		out.Programs = append(out.Programs, summarize(p))
 	}
 	return nil, out, nil
 }
 
-func (t *tools) ref(arg string) (*models.Program, error) {
-	return models.Ref(arg)
+func (t *tools) nodes(ctx context.Context, _ *mcp.CallToolRequest, _ Empty) (*mcp.CallToolResult, NodeList, error) {
+	nodes, err := t.c.Nodes()
+	if err != nil {
+		return nil, NodeList{}, err
+	}
+	return nil, NodeList{Nodes: nodes, Connected: t.c.Node()}, nil
 }
 
+// on returns the client for node, or the default one when node is empty.
+func (t *tools) on(node string) (*pclient.Client, error) {
+	if node == "" {
+		return t.c, nil
+	}
+	if !models.ValidNode(node) {
+		return nil, fmt.Errorf("invalid node name %q", node)
+	}
+	return t.c.On(node), nil
+}
+
+type programCall func(*pclient.Client, *models.Program) (*models.Response, error)
+
 // call runs a client action on a program reference.
-func (t *tools) call(arg string, action func(*models.Program) (*models.Response, error)) (*mcp.CallToolResult, ProgramResult, error) {
-	ref, err := t.ref(arg)
+func (t *tools) call(arg string, action programCall) (*mcp.CallToolResult, ProgramResult, error) {
+	c, ref, err := t.c.Target(arg)
 	if err != nil {
 		return nil, ProgramResult{}, err
 	}
-	resp, err := check(action(ref))
+	resp, err := check(action(c, ref))
 	if err != nil {
 		return nil, ProgramResult{}, err
 	}
@@ -221,14 +271,18 @@ func (t *tools) call(arg string, action func(*models.Program) (*models.Response,
 }
 
 func (t *tools) get(ctx context.Context, _ *mcp.CallToolRequest, in Ref) (*mcp.CallToolResult, ProgramResult, error) {
-	return t.call(in.Program, t.c.Get)
+	return t.call(in.Program, (*pclient.Client).Get)
 }
 
 func (t *tools) create(ctx context.Context, _ *mcp.CallToolRequest, in ProgramDef) (*mcp.CallToolResult, ProgramResult, error) {
 	if in.Name == "" || in.Exec == "" {
 		return nil, ProgramResult{}, errors.New("name and exec are required")
 	}
-	resp, err := check(t.c.Create(in.program()))
+	c, err := t.on(in.Node)
+	if err != nil {
+		return nil, ProgramResult{}, err
+	}
+	resp, err := check(c.Create(in.program()))
 	if err != nil {
 		return nil, ProgramResult{}, err
 	}
@@ -236,7 +290,11 @@ func (t *tools) create(ctx context.Context, _ *mcp.CallToolRequest, in ProgramDe
 }
 
 func (t *tools) update(ctx context.Context, _ *mcp.CallToolRequest, in ProgramDef) (*mcp.CallToolResult, ProgramResult, error) {
-	resp, err := check(t.c.Update(in.program()))
+	c, err := t.on(in.Node)
+	if err != nil {
+		return nil, ProgramResult{}, err
+	}
+	resp, err := check(c.Update(in.program()))
 	if err != nil {
 		return nil, ProgramResult{}, err
 	}
@@ -244,19 +302,19 @@ func (t *tools) update(ctx context.Context, _ *mcp.CallToolRequest, in ProgramDe
 }
 
 func (t *tools) delete(ctx context.Context, _ *mcp.CallToolRequest, in Ref) (*mcp.CallToolResult, ProgramResult, error) {
-	return t.call(in.Program, t.c.Delete)
+	return t.call(in.Program, (*pclient.Client).Delete)
 }
 
 func (t *tools) start(ctx context.Context, _ *mcp.CallToolRequest, in Ref) (*mcp.CallToolResult, ProgramResult, error) {
-	return t.call(in.Program, t.c.Start)
+	return t.call(in.Program, (*pclient.Client).Start)
 }
 
 func (t *tools) stop(ctx context.Context, _ *mcp.CallToolRequest, in Ref) (*mcp.CallToolResult, ProgramResult, error) {
-	return t.call(in.Program, t.c.Stop)
+	return t.call(in.Program, (*pclient.Client).Stop)
 }
 
 func (t *tools) restart(ctx context.Context, _ *mcp.CallToolRequest, in Ref) (*mcp.CallToolResult, ProgramResult, error) {
-	return t.call(in.Program, t.c.Restart)
+	return t.call(in.Program, (*pclient.Client).Restart)
 }
 
 func (t *tools) input(ctx context.Context, _ *mcp.CallToolRequest, in InputArgs) (*mcp.CallToolResult, ProgramResult, error) {
@@ -264,11 +322,11 @@ func (t *tools) input(ctx context.Context, _ *mcp.CallToolRequest, in InputArgs)
 	if !in.NoNewline {
 		text += "\n"
 	}
-	return t.call(in.Program, func(ref *models.Program) (*models.Response, error) { return t.c.Input(ref, text) })
+	return t.call(in.Program, func(c *pclient.Client, ref *models.Program) (*models.Response, error) { return c.Input(ref, text) })
 }
 
 func (t *tools) output(ctx context.Context, _ *mcp.CallToolRequest, in OutputArgs) (*mcp.CallToolResult, OutputResult, error) {
-	ref, err := t.ref(in.Program)
+	c, ref, err := t.c.Target(in.Program)
 	if err != nil {
 		return nil, OutputResult{}, err
 	}
@@ -286,7 +344,7 @@ func (t *tools) output(ctx context.Context, _ *mcp.CallToolRequest, in OutputArg
 		tailN = 0
 	}
 	for {
-		resp, err := check(t.c.Tail(ref, tailN, in.After))
+		resp, err := check(c.Tail(ref, tailN, in.After))
 		if err != nil {
 			return nil, OutputResult{}, err
 		}
@@ -321,9 +379,13 @@ func (t *tools) load(ctx context.Context, _ *mcp.CallToolRequest, in LoadArgs) (
 	if err != nil {
 		return nil, LoadResult{}, err
 	}
-	call := t.c.Create
+	c, err := t.on(in.Node)
+	if err != nil {
+		return nil, LoadResult{}, err
+	}
+	call := c.Create
 	if in.Update {
-		call = t.c.Update
+		call = c.Update
 	}
 	out := LoadResult{}
 	var errs []string

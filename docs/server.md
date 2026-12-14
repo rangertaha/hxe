@@ -22,6 +22,7 @@ debug  = false  # debug logs, same as --debug
 data   = ""     # database and program data; default is the config file's directory
 
 server "hxe" {
+  node    = "web-1"           # name in a cluster; default: the host name
   host    = "127.0.0.1"       # address clients connect to
   port    = 3143
   metrics = "127.0.0.1:9143"  # Prometheus /metrics; "off" to disable
@@ -30,6 +31,12 @@ server "hxe" {
   # username = "admin"
   # password = "secret"
   # token    = "s3cr3t"
+
+  # Optional: join other hxe servers, see Cluster
+  # cluster {
+  #   port   = 6222
+  #   routes = ["nats://10.0.0.2:6222"]
+  # }
 }
 
 service "programs" {

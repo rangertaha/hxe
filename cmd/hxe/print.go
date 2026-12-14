@@ -20,6 +20,7 @@ package main
 
 import (
 	"fmt"
+	pclient "github.com/rangertaha/hxe/internal/services/program/client"
 	"os"
 	"strings"
 	"time"
@@ -78,7 +79,8 @@ func printDetail(progs []*models.Program) {
 }
 
 // printList prints programs as one table, one row each.
-func printList(progs []*models.Program) {
+// printList prints programs as a table, with a node column when withNode.
+func printList(progs []*models.Program, withNode bool) {
 	if len(progs) == 0 {
 		fmt.Println("No programs found")
 		return
@@ -93,7 +95,11 @@ func printList(progs []*models.Program) {
 		{Name: "Name", WidthMax: 24},
 		{Name: "Command", Transformer: trim(30)},
 	})
-	t.AppendHeader(table.Row{"#", "Name", "Status", "PID", "CPU", "Mem", "Uptime", "Command", "Autostart", "Enabled"})
+	header := table.Row{"#", "Name", "Status", "PID", "CPU", "Mem", "Uptime", "Command", "Autostart", "Enabled"}
+	if withNode {
+		header = append(table.Row{"Node"}, header...)
+	}
+	t.AppendHeader(header)
 	for _, p := range progs {
 		cpu, mem, up := "-", "-", "-"
 		if m := p.Metrics; m != nil && p.PID != 0 {
@@ -101,9 +107,17 @@ func printList(progs []*models.Program) {
 			mem = bytesHuman(m.RSSBytes)
 			up = (time.Duration(m.UptimeMs) * time.Millisecond).Truncate(time.Second).String()
 		}
-		t.AppendRow(table.Row{p.ID, p.Name, status(p), pid(p), cpu, mem, up, p.Exec, p.Autostart, p.Enabled})
+		row := table.Row{p.ID, p.Name, status(p), pid(p), cpu, mem, up, p.Exec, p.Autostart, p.Enabled}
+		if withNode {
+			row = append(table.Row{p.Node}, row...)
+		}
+		t.AppendRow(row)
 	}
-	t.AppendFooter(table.Row{"TOTAL", len(progs)})
+	footer := table.Row{"TOTAL", len(progs)}
+	if withNode {
+		footer = table.Row{"TOTAL", "", len(progs)}
+	}
+	t.AppendFooter(footer)
 	t.Render()
 }
 
@@ -161,5 +175,19 @@ func printStats(eps []models.EndpointStats) {
 			fmt.Sprintf("%.2f", e.AvgMs), fmt.Sprintf("%.2f", e.MaxMs), fmt.Sprintf("%.1f", e.TotalMs), e.LastError})
 	}
 	t.SortBy([]table.SortBy{{Name: "Endpoint"}})
+	t.Render()
+}
+
+func printNodes(nodes []pclient.Node, current string) {
+	t := table.NewWriter()
+	t.SetOutputMirror(os.Stdout)
+	t.AppendHeader(table.Row{"Node", "Version", "ID", ""})
+	for _, n := range nodes {
+		mark := ""
+		if n.Name == current {
+			mark = "connected"
+		}
+		t.AppendRow(table.Row{n.Name, n.Version, n.ID, mark})
+	}
 	t.Render()
 }

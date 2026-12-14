@@ -3,6 +3,7 @@
 ```
 hxe server            Start the server
 hxe program (p, prog) Manage programs
+hxe nodes             List the servers in a cluster
 hxe tui               Terminal UI
 hxe mcp               MCP server for AI agents
 ```
@@ -39,14 +40,17 @@ Flags override the profile:
 --username, -u
 --password
 --timeout DURATION       request timeout (default 10s)
+--node NAME              cluster node to manage (default: the one connected to)
 ```
 
 ## Programs
 
-Commands that take a program accept its ID or name, and most accept several.
+Commands that take a program accept its ID or name, and most accept several. In a
+[cluster](cluster.md), `node:name` or `node:id` refers to a program on another server.
 
 ```bash
 hxe program list                       # all programs, with state, CPU, memory and uptime
+hxe program list --all                 # on every node in the cluster
 hxe program get web                    # definition, state and metrics
 hxe program create programs.hcl        # add the programs in a file
 hxe program update programs.hcl        # update them, matched by name
@@ -85,5 +89,6 @@ hxe program send -N echo "no newline"
 ```bash
 hxe program events          # state changes of every program, as they happen
 hxe program events web      # just one
+hxe program events --all    # every node in the cluster
 hxe program stats           # request counts and latency per server endpoint
 ```

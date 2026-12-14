@@ -118,7 +118,7 @@ func (s *Service) streamMetrics(interval time.Duration, stop <-chan struct{}) {
 			}
 			s.runner.Fill(p)
 			if data, err := json.Marshal(p); err == nil {
-				_ = s.deps.Conn.Publish(models.MetricsSubject(models.IDString(p.ID)), data)
+				_ = s.deps.Conn.Publish(models.MetricsSubject(s.deps.Node, models.IDString(p.ID)), data)
 			}
 		}
 	}

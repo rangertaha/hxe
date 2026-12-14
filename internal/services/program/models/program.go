@@ -18,6 +18,9 @@ type Program struct {
 	Updated int64          `json:"updated" gorm:"autoUpdateTime" hcl:"updated,optional"`
 	Deleted gorm.DeletedAt `json:"deleted" gorm:"index"`
 
+	// Node is the server the program is on. Set by the client, not stored.
+	Node string `json:"node,omitempty" gorm:"-"`
+
 	// Basic Info
 	Name string `json:"name" gorm:"uniqueIndex;column:name" hcl:"name,label"`
 	Desc string `json:"desc" gorm:"column:description" hcl:"description,optional"`
