@@ -62,6 +62,10 @@ nfpms:
 checksum:
   name_template: checksums.txt
 
+# An SPDX SBOM for each archive, made with syft.
+sboms:
+  - artifacts: archive
+
 snapshot:
   version_template: "{{ incpatch .Version }}-next"
 

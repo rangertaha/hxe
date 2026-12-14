@@ -49,6 +49,16 @@ USER hxe
 
 Programs end when the container stops, so the image's config sets `stop_on_exit = true`.
 
+## Checking a download
+
+Every release has a `checksums.txt`, an SBOM for each archive, and signed build provenance for
+each file, made by the release workflow.
+
+```bash
+sha256sum --ignore-missing -c checksums.txt
+gh attestation verify hxe_0.2.0_linux_amd64.tar.gz -R rangertaha/hxe
+```
+
 ## With Go
 
 Needs [Go](https://go.dev/doc/install) 1.26 or later.

@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
 ### Changed
 
 - Breaking: the server and the default client profile use `127.0.0.1` instead of `0.0.0.0`.
@@ -65,4 +67,5 @@ All notable changes to this project are documented in this file. The format is b
 - Database models and migrations
 - API server foundation
 
-[Unreleased]: https://github.com/rangertaha/hxe/compare/7262d73...HEAD
+[Unreleased]: https://github.com/rangertaha/hxe/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/rangertaha/hxe/compare/7262d73...v0.2.0
