@@ -21,18 +21,15 @@ package main
 import (
 	"context"
 
+	"github.com/rangertaha/hxe/internal"
 	"github.com/rangertaha/hxe/internal/agent"
 	"github.com/rangertaha/hxe/internal/config"
+	"github.com/rangertaha/hxe/internal/log"
+	"github.com/rs/zerolog"
 	"github.com/urfave/cli/v3"
 )
 
-var (
-	agentConfig *config.AgentConfig
-	newAgent    *agent.Agent
-	err         error
-)
-
-var serverCmd *cli.Command = &cli.Command{
+var serverCmd = &cli.Command{
 	Name:        "server",
 	Usage:       "Start the Hxe server",
 	Description: `Start the Hxe server.`,
@@ -40,28 +37,27 @@ var serverCmd *cli.Command = &cli.Command{
 		&cli.StringFlag{
 			Name:    "config",
 			Aliases: []string{"c"},
-			Hidden:  false,
 			Usage:   "Configuration from `FILE`",
 		},
 	},
-	Before: func(ctx context.Context, cmd *cli.Command) (context.Context, error) {
-		// Create new config
-		if agentConfig, err = config.NewAgentConfig(
-			config.AgentDefaultOpts(),
-			config.AgentCliOpts(ctx, cmd),
-		); err != nil {
-			return ctx, err
-		}
-
-		return ctx, nil
-	},
 	Action: func(ctx context.Context, cmd *cli.Command) error {
-		// Create new agent
-		if newAgent, err = agent.New(agentConfig); err != nil {
+		conf, err := config.NewAgentConfig(config.AgentCliOpts(ctx, cmd))
+		if err != nil {
 			return err
 		}
+		if conf.Debug || cmd.Bool("debug") {
+			log.SetGlobalLevel(zerolog.DebugLevel)
+		} else {
+			log.SetGlobalLevel(zerolog.InfoLevel)
+		}
+		if conf.Banner {
+			internal.PrintBanner()
+		}
 
-		// Start the agent
-		return newAgent.Start()
+		a, err := agent.New(conf)
+		if err != nil {
+			return err
+		}
+		return a.Run(ctx)
 	},
 }

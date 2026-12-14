@@ -3,7 +3,7 @@
 program "web-server-001" {
   description = "Nginx web server"
   exec        = "nginx -g 'daemon off;'"
-  directory   = "/var/www"
+  pwd         = "/var/www"
   user        = "www-data"
   group       = "www-data"
   autostart   = true

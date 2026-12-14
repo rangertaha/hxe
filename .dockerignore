@@ -1,0 +1,9 @@
+.git
+.github
+build
+dist
+docs
+plans
+*.db
+*.out
+Dockerfile

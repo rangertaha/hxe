@@ -1,0 +1,83 @@
+# How it works
+
+```
+ hxe program / hxe tui / hxe mcp
+              │  NATS
+              ▼
+ ┌─────────── hxe server ───────────┐
+ │ embedded NATS server             │
+ │ programs service ── SQLite       │
+ │ runner                           │
+ └──────┬───────────────────┬───────┘
+        │ unix socket       │ unix socket
+        ▼                   ▼
+   hxe shim (setsid)    hxe shim (setsid)
+        │                   │
+     program             program
+```
+
+## Shims
+
+The server doesn't run programs itself. For each program it starts a small supervisor, the
+shim: the same `hxe` binary, started with `HXE_SHIM` set to the program's state directory
+(`programs/run/<id>`). The shim runs in its own session, so it isn't killed when the server stops
+or crashes.
+
+The shim owns the program: it runs preExec, starts the program in its own process group, holds
+its stdin, reads its stdout and stderr into a buffer and the log file, collects its metrics,
+restarts it per `retries` and runs postExec. It records its state in `state.json` on every
+change, and its buffered output in `output.json` when it finishes.
+
+The server talks to each shim over a unix socket in the state directory, with newline-delimited
+JSON: one request per connection (`status`, `stop`, `input`, `tail`, or `subscribe` for a stream
+of output, state and metrics). If the state directory's path is too long for a socket address,
+the socket goes in a private directory under the system temp directory instead.
+
+When the server starts it reads each program's `state.json` and connects to the shims that are
+still running. They replay the output it missed and carry on streaming, and stdin keeps working.
+Programs that finished while it was down get their final state and output from the files.
+
+## Requests
+
+The programs service is a [NATS micro](https://pkg.go.dev/github.com/nats-io/nats.go/micro)
+service. Requests are JSON on these subjects:
+
+| Subject | Request |
+|---------|---------|
+| `program.list` | |
+| `program.get` | `{"program": {"id": 1}}` or `{"program": {"name": "web"}}` |
+| `program.create`, `program.update` | `{"program": {...}}` |
+| `program.delete`, `program.start`, `program.stop`, `program.restart` | `{"program": ref}` |
+| `program.input` | `{"program": ref, "input": "text\n"}` |
+| `program.tail` | `{"program": ref, "lines": 50, "after": 0}` |
+| `program.stats` | |
+
+Every response has a `status` with an HTTP-style `code` and a `message`, for example
+`{"status": {"code": 409, "message": "program is already running"}}` (404 not found, 409
+already running, and so on). A request that isn't valid JSON gets a 400 in the
+`Nats-Service-Error-Code` header instead.
+
+```bash
+nats req program.list '{}' -s nats://127.0.0.1:3143
+```
+
+## NATS subjects
+
+The server also publishes, for each program ID:
+
+| Subject | Payload |
+|---------|---------|
+| `hxe.program.<id>.output` | output lines, batched: `[{"seq", "time", "stream", "text"}]` |
+| `hxe.program.<id>.metrics` | the program with its current metrics, every `metrics_interval` |
+| `hxe.program.<id>.events` | state changes |
+
+Subscribe with `*` for all programs:
+
+```bash
+nats sub 'hxe.program.*.events' -s nats://127.0.0.1:3143
+```
+
+## Performance
+
+Shims push status and metrics only while the server is subscribed, and the server answers
+`list` and `get` from memory without touching the shims. Output is sent in batches.

@@ -1,115 +1,152 @@
-/*
- * HXE - Host-based Process Execution Engine
- * Copyright (C) 2025 rangertaha@gmail.com
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
- */
-
+// Package client calls the programs service over NATS.
 package client
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
 	"github.com/nats-io/nats.go"
 	"github.com/rangertaha/hxe/internal/log"
+	"github.com/rangertaha/hxe/internal/services/program/models"
 	"github.com/rs/zerolog"
 )
 
-// Client is a client used internally to manage services
+// DefaultTimeout is used when New is given a zero timeout.
+const DefaultTimeout = 10 * time.Second
+
+// Client is a typed client for the program.* endpoints.
 type Client struct {
-	nc  *nats.Conn
-	log zerolog.Logger
+	nc      *nats.Conn
+	timeout time.Duration
+	log     zerolog.Logger
 }
 
-func New(nc *nats.Conn) *Client {
-	return &Client{nc: nc, log: log.With().Logger()}
-}
-
-// List all services
-func (c *Client) List() (resp *Response, err error) {
-	return c.request("list", []byte("{}"))
-}
-
-// Get a service
-func (c *Client) Get(id []byte) (resp *Response, err error) {
-	if id, err = mkIdRequest(id); err != nil {
-		return nil, err
+func New(nc *nats.Conn, timeout time.Duration) *Client {
+	if timeout <= 0 {
+		timeout = DefaultTimeout
 	}
-	return c.request("get", id)
+	return &Client{nc: nc, timeout: timeout, log: log.With().Str("client", "programs").Logger()}
 }
 
-// Create a service
-func (c *Client) Create(file []byte) (resp *Response, err error) {
-	return c.request("create", file)
+// List returns every program with its runtime state.
+func (c *Client) List() (*models.Response, error) {
+	return c.request("list", nil)
 }
 
-// Update a service
-func (c *Client) Update(file []byte) (resp *Response, err error) {
-	return c.request("update", file)
+// Get, Delete, Start, Stop and Restart take a program reference with
+// either an ID or a name set (see models.Ref).
+
+func (c *Client) Get(ref *models.Program) (*models.Response, error) {
+	return c.request("get", ref)
 }
 
-// Delete a service
-func (c *Client) Delete(id []byte) (resp *Response, err error) {
-	if id, err = mkIdRequest(id); err != nil {
-		return nil, err
+func (c *Client) Create(prog *models.Program) (*models.Response, error) {
+	return c.request("create", prog)
+}
+
+func (c *Client) Update(prog *models.Program) (*models.Response, error) {
+	return c.request("update", prog)
+}
+
+func (c *Client) Delete(ref *models.Program) (*models.Response, error) {
+	return c.request("delete", ref)
+}
+
+func (c *Client) Start(ref *models.Program) (*models.Response, error) {
+	return c.request("start", ref)
+}
+
+func (c *Client) Stop(ref *models.Program) (*models.Response, error) {
+	return c.request("stop", ref)
+}
+
+func (c *Client) Restart(ref *models.Program) (*models.Response, error) {
+	return c.request("restart", ref)
+}
+
+// Input writes data to the program's stdin.
+func (c *Client) Input(ref *models.Program, data string) (*models.Response, error) {
+	return c.send("input", models.Request{Program: ref, Input: data})
+}
+
+// Tail returns up to n buffered output lines after sequence number after.
+func (c *Client) Tail(ref *models.Program, n int, after uint64) (*models.Response, error) {
+	return c.send("tail", models.Request{Program: ref, Lines: n, After: after})
+}
+
+// Stats returns request statistics for the program endpoints.
+func (c *Client) Stats() (*models.Response, error) {
+	return c.send("stats", models.Request{})
+}
+
+// Follow calls fn for each output line of the program with this ID until
+// the returned subscription is unsubscribed. Use "*" for all programs.
+func (c *Client) Follow(id string, fn func(models.Line)) (*nats.Subscription, error) {
+	return c.nc.Subscribe(models.OutputSubject(id), func(m *nats.Msg) {
+		var lines []models.Line
+		if json.Unmarshal(m.Data, &lines) == nil {
+			for _, l := range lines {
+				fn(l)
+			}
+		}
+	})
+}
+
+// Watch calls fn with the program (status and metrics) each time the
+// server publishes its metrics. Use "*" for all programs.
+func (c *Client) Watch(id string, fn func(*models.Program)) (*nats.Subscription, error) {
+	return c.nc.Subscribe(models.MetricsSubject(id), func(m *nats.Msg) {
+		p := &models.Program{}
+		if json.Unmarshal(m.Data, p) == nil {
+			fn(p)
+		}
+	})
+}
+
+// Events calls fn for each program state change. Use "*" for all programs.
+func (c *Client) Events(id string, fn func(models.Event)) (*nats.Subscription, error) {
+	return c.nc.Subscribe(models.EventSubject(id), func(m *nats.Msg) {
+		var ev models.Event
+		if json.Unmarshal(m.Data, &ev) == nil {
+			fn(ev)
+		}
+	})
+}
+
+func (c *Client) request(method string, prog *models.Program) (*models.Response, error) {
+	return c.send(method, models.Request{Program: prog})
+}
+
+// stopGrace is added to the timeout of requests that stop a program: the
+// server waits up to the program's stop timeout (10s) before SIGKILL, then
+// runs postExec.
+const stopGrace = 30 * time.Second
+
+func (c *Client) send(method string, req models.Request) (*models.Response, error) {
+	subject := "program." + method
+	timeout := c.timeout
+	switch method {
+	case "stop", "restart", "delete":
+		timeout += stopGrace
 	}
-	return c.request("delete", id)
-}
-
-// Start a service
-func (c *Client) Start(id []byte) (resp *Response, err error) {
-	if id, err = mkIdRequest(id); err != nil {
-		return nil, err
-	}
-	return c.request("start", id)
-}
-
-// Stop a service
-func (c *Client) Stop(id []byte) (resp *Response, err error) {
-	if id, err = mkIdRequest(id); err != nil {
-		return nil, err
-	}
-	return c.request("stop", id)
-}
-
-// Restart a service
-func (c *Client) Restart(id []byte) (resp *Response, err error) {
-	if id, err = mkIdRequest(id); err != nil {
-		return nil, err
-	}
-	return c.request("restart", id)
-}
-
-func (c *Client) request(method string, file []byte) (resp *Response, err error) {
-	c.log.Debug().Msgf("requesting program.%s: %s", method, string(file))
-	msg, err := c.nc.Request(fmt.Sprintf("program.%s", method), file, 5*time.Second)
+	data, err := json.Marshal(req)
 	if err != nil {
-		errMsg := fmt.Sprintf("%s: failed to request program.%s", c.nc.ConnectedUrl(), method)
-		c.log.Error().Err(err).Str("url", c.nc.ConnectedUrl()).Msg(errMsg)
-		return nil, errors.New(errMsg)
+		return nil, fmt.Errorf("encoding %s request: %w", subject, err)
 	}
-	c.log.Debug().Msgf("programs.%s response: %s", method, string(msg.Data))
 
-	resp = &Response{}
-	err = json.Unmarshal(msg.Data, resp)
+	c.log.Debug().Str("subject", subject).RawJSON("request", data).Msg("request")
+	msg, err := c.nc.Request(subject, data, timeout)
 	if err != nil {
-		errMsg := fmt.Sprintf("failed to unmarshal programs.%s response", method)
-		c.log.Error().Err(err).Msg(errMsg)
-		return nil, errors.New(errMsg)
+		return nil, fmt.Errorf("%s on %s: %w", subject, c.nc.ConnectedUrl(), err)
+	}
+	if code := msg.Header.Get("Nats-Service-Error-Code"); code != "" {
+		return nil, fmt.Errorf("%s: %s %s", subject, code, msg.Header.Get("Nats-Service-Error"))
+	}
+
+	resp := &models.Response{}
+	if err := json.Unmarshal(msg.Data, resp); err != nil {
+		return nil, fmt.Errorf("decoding %s response: %w", subject, err)
 	}
 	return resp, nil
 }

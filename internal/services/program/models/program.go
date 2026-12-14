@@ -1,9 +1,14 @@
 package models
 
-import (
-	"github.com/rangertaha/hxe/internal/db"
-	"github.com/rangertaha/hxe/internal/log"
-	"gorm.io/gorm"
+import "gorm.io/gorm"
+
+// Process states reported in Program.Status
+const (
+	StateStopped  = "stopped"
+	StateStarting = "starting"
+	StateRunning  = "running"
+	StateExited   = "exited"
+	StateFailed   = "failed"
 )
 
 type Program struct {
@@ -14,7 +19,7 @@ type Program struct {
 	Deleted gorm.DeletedAt `json:"deleted" gorm:"index"`
 
 	// Basic Info
-	Name string `json:"name" gorm:"index,unique;column:name" hcl:"name,label"`
+	Name string `json:"name" gorm:"uniqueIndex;column:name" hcl:"name,label"`
 	Desc string `json:"desc" gorm:"column:description" hcl:"description,optional"`
 
 	// Runtime configurations
@@ -33,6 +38,13 @@ type Program struct {
 	Retries   int  `json:"retries" hcl:"retries,optional"`
 	Enabled   bool `json:"enabled" hcl:"enabled,optional"`
 
+	// Runtime state, filled in by the server and never stored
+	Status   string   `json:"status,omitempty" gorm:"-"`
+	PID      int      `json:"pid,omitempty" gorm:"-"`
+	Restarts int      `json:"restarts,omitempty" gorm:"-"`
+	ExitCode int      `json:"exitCode,omitempty" gorm:"-"`
+	Metrics  *Metrics `json:"metrics,omitempty" gorm:"-"`
+
 	Processes []Process `json:"processes" gorm:"foreignKey:ProgramID"`
 }
 
@@ -46,114 +58,4 @@ type Process struct {
 	ProgramID uint    `json:"programId" gorm:"column:progid"`
 	Status    string  `json:"status" gorm:"column:status"`
 	Program   Program `json:"program" gorm:"column:program;serializer:json"`
-}
-
-type Crud struct {
-	db *gorm.DB
-}
-
-func NewCrud(db *gorm.DB) *Crud {
-	return &Crud{db: db}
-}
-
-func (c *Crud) Create(prog *Program) (*Program, *Status) {
-	status := StatusOK
-	results := db.DB.FirstOrCreate(&prog, Program{Name: prog.Name}).Preload("Processes")
-	if results.Error != nil {
-		status = StatusReadFailed
-		log.Warn().Err(results.Error).Msg("failed to create program")
-	}
-
-	return prog, status
-}
-
-func (c *Crud) Update(prog *Program) (*Program, *Status) {
-	status := StatusOK
-	if prog.ID == 0 {
-		return nil, StatusBadRequest
-	}
-
-	results := db.DB.Save(&prog).Preload("Processes")
-	if results.Error != nil {
-		status = StatusReadFailed
-		log.Warn().Err(results.Error).Msg("failed to update program")
-	}
-
-	return prog, status
-}
-
-func (c *Crud) Delete(prog *Program) (*Program, *Status) {
-	status := StatusOK
-	if prog.ID == 0 {
-		return nil, StatusBadRequest
-	}
-
-	results := db.DB.Delete(&prog, "id = ?", prog.ID)
-	if results.Error != nil {
-		log.Warn().Err(results.Error).Msg("failed to delete program")
-		status = StatusReadFailed
-	}
-
-	return prog, status
-}
-
-func (c *Crud) List(prog *Program, tags ...map[string]string) ([]*Program, *Status) {
-	status := StatusOK
-	progs := []*Program{}
-	results := db.DB.Find(&progs).Preload("Processes")
-	if results.Error != nil {
-		status = StatusReadFailed
-	}
-	return progs, status
-}
-
-func (c *Crud) Get(prog *Program, tags ...map[string]string) (*Program, *Status) {
-	status := StatusOK
-	if prog.ID == 0 {
-		return nil, StatusBadRequest
-	}
-
-	if prog.ID != 0 {
-		results := db.DB.Find(&prog, "id = ?", prog.ID).Preload("Processes")
-		if results.Error != nil {
-			status = StatusReadFailed
-		}
-	}
-	return prog, status
-}
-
-func (c *Crud) Start(prog *Program) (*Program, *Status) {
-	prog, status := c.Get(prog)
-	if status.Code > 201 {
-		return nil, status
-	}
-	// Update status
-	prog.Autostart = true
-	c.db.Save(&prog)
-
-	return prog, status
-}
-
-func (c *Crud) Stop(prog *Program) (*Program, *Status) {
-	prog, status := c.Get(prog)
-	if status.Code > 201 {
-		return nil, status
-	}
-	// Update status
-	prog.Autostart = false
-	c.db.Save(&prog)
-
-	return prog, status
-}
-
-func (c *Crud) Restart(prog *Program) (*Program, *Status) {
-	prog, status := c.Get(prog)
-	if status.Code > 201 {
-		return nil, status
-	}
-	prog.Autostart = true
-	c.db.Save(&prog)
-	// Update status
-
-	return prog, status
 }

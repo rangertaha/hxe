@@ -19,36 +19,20 @@
 package config
 
 import (
+	"path/filepath"
+
 	"fmt"
 
 	"github.com/hashicorp/hcl/v2/hclsimple"
 	"github.com/rangertaha/hxe/internal/services/program/models"
-
-	_ "embed"
 )
 
-const (
-	PROGRAM_CONFIG_DIR = "programs"
-)
+// ProgramConfig is a file of "program" blocks.
+type ProgramConfig struct {
+	Programs []*models.Program `hcl:"program,block"`
+}
 
-var (
-	//go:embed program.hcl
-	DefaultProgramConfig []byte
-)
-
-type (
-	ProgramConfig struct {
-		Programs []*models.Program `hcl:"program,block"`
-	}
-	// Service struct {
-	// 	ID        string `hcl:"id,label"`
-	// 	Directory string `hcl:"directory,optional"`
-	// 	Conn      *nats.Conn
-	// 	Config    hcl.Body `hcl:"config,remain"`
-	// }
-)
-
-// New creates a new configuration
+// LoadProgramConfig reads the programs defined in an HCL file.
 func LoadProgramConfig(filename string) ([]*models.Program, error) {
 	p := &ProgramConfig{}
 	// Load config
@@ -60,5 +44,15 @@ func LoadProgramConfig(filename string) ([]*models.Program, error) {
 		return nil, fmt.Errorf("no programs found in config file")
 	}
 
+	// A relative pwd is relative to the file.
+	base, err := filepath.Abs(filepath.Dir(filename))
+	if err != nil {
+		return nil, err
+	}
+	for _, prog := range p.Programs {
+		if prog.Dir != "" && !filepath.IsAbs(prog.Dir) {
+			prog.Dir = filepath.Join(base, prog.Dir)
+		}
+	}
 	return p.Programs, nil
 }

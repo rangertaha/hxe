@@ -20,213 +20,139 @@ package config
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 	"os"
 	"path/filepath"
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsimple"
-	"github.com/nats-io/nats.go"
 	"github.com/rangertaha/hxe/internal"
-	"github.com/rangertaha/hxe/internal/db"
-	"github.com/rangertaha/hxe/internal/log"
-	"gorm.io/driver/sqlite"
-	"gorm.io/gorm"
-
-	_ "embed"
-
-	"github.com/rs/zerolog"
 	"github.com/urfave/cli/v3"
 )
 
 const (
 	AGENT_CONFIG_FILE = "agent.hcl"
+	AGENT_DB_FILE     = "agent.db"
 )
 
-var (
-	//go:embed agent.hcl
-	DefaultAgentConfig []byte
-
-	//go:embed agent.db
-	DefaultAgentSqlite []byte
-)
+//go:embed agent.hcl
+var DefaultAgentConfig []byte
 
 type (
+	// AgentConfig is the server's configuration (agent.hcl).
 	AgentConfig struct {
 		ID      string `hcl:"id,optional"`
 		Debug   bool   `hcl:"debug,optional"`
 		Version string `hcl:"version,optional"`
 		Banner  bool   `hcl:"banner,optional"`
-
-		// Config
-		configFile string
-		configDir  string
+		// Data is where the database and program state are kept. A relative
+		// path is relative to the config file. Defaults to the config file's
+		// directory.
+		Data string `hcl:"data,optional"`
 
 		Server   Server     `hcl:"server,block"`
 		Services []*Service `hcl:"service,block"`
+
+		configFile string
+		configDir  string
 	}
+
+	// Service is a "service" block. Config holds the rest of the block for
+	// the service to decode.
 	Service struct {
-		ID        string `hcl:"id,label"`
-		Directory string `hcl:"directory,optional"`
-		Conn      *nats.Conn
+		ID        string   `hcl:"id,label"`
+		Directory string   `hcl:"directory,optional"`
 		Config    hcl.Body `hcl:"config,remain"`
 	}
 )
 
-// func init() {
-// 	// log.SetGlobalLevel(zerolog.TraceLevel)
-// 	// log.SetGlobalLevel(zerolog.ErrorLevel)
-// }
-
-// New creates a new configuration
+// NewAgentConfig builds the config by applying options in order.
 func NewAgentConfig(options ...func(*AgentConfig) error) (*AgentConfig, error) {
-	s := &AgentConfig{
+	c := &AgentConfig{
 		Banner:  true,
-		Debug:   false,
 		Version: internal.VERSION,
 	}
-
-	// Apply config options
 	for _, opt := range options {
-		err := opt(s)
-		if err != nil {
+		if err := opt(c); err != nil {
 			return nil, err
 		}
 	}
-
-	if s.Banner {
-		internal.PrintBanner()
-	}
-
-	if s.Debug {
-		log.SetGlobalLevel(zerolog.TraceLevel)
-	}
-
-	return s, nil
+	return c, nil
 }
 
+// AgentCliOpts loads the file given with --config, or the default one.
 func AgentCliOpts(ctx context.Context, cmd *cli.Command) func(c *AgentConfig) error {
 	return func(c *AgentConfig) error {
-		if cmd.String("config") != "" {
-			// if config file is provided, use it
-			c.configFile = cmd.String("config")
-			if err := AgentFileOpts(c.configFile)(c); err != nil {
-				return err
-			}
-		} else {
-			// if config file is not provided, use default options
-			if err := AgentDefaultOpts()(c); err != nil {
-				return err
-			}
+		if file := cmd.String("config"); file != "" {
+			return AgentFileOpts(file)(c)
 		}
-		return nil
+		return AgentDefaultOpts()(c)
 	}
 }
 
-func AgentFileOpts(path string) func(*AgentConfig) (err error) {
-	return func(c *AgentConfig) (err error) {
+// AgentFileOpts loads the agent config from path. Data (database, logs) is
+// kept next to the config file unless data is set.
+func AgentFileOpts(path string) func(*AgentConfig) error {
+	return func(c *AgentConfig) error {
 		if path == "" {
 			return fmt.Errorf("config file path is required")
 		}
-		if err = hclsimple.DecodeFile(path, CtxFunctions, c); err != nil {
-			return fmt.Errorf("error parsing config file: %w", err)
-		}
-		return nil
-	}
-}
-
-func AgentDefaultOpts() func(*AgentConfig) (err error) {
-	return func(c *AgentConfig) (err error) {
-		if c.configDir == "" {
-			userConfigDir, err := os.UserConfigDir()
-			if err != nil {
-				return fmt.Errorf("error getting user config directory: %w", err)
-			}
-			c.configDir = filepath.Join(userConfigDir, CONFIG_DIR)
-			if c.configFile == "" {
-				c.configFile = filepath.Join(c.configDir, AGENT_CONFIG_FILE)
-				if err := createFileIfNotExists(c.configFile, DefaultAgentConfig); err != nil {
-					return fmt.Errorf("error creating config file: %w", err)
-				}
-			}
-		}
-
-		// Load config
-		if err = hclsimple.DecodeFile(c.configFile, CtxFunctions, c); err != nil {
-			return fmt.Errorf("error parsing config file: %w", err)
-		}
-
-		// Load database
-		dbFile := filepath.Join(c.configDir, "agent.db")
-		if err := createFileIfNotExists(dbFile, DefaultAgentSqlite); err != nil {
-			return fmt.Errorf("error creating database file: %w", err)
-		}
-
-		log.Info().Str("file", dbFile).Msg("using existing SQLite database")
-		db.DB, err = gorm.Open(sqlite.Open(dbFile), &gorm.Config{})
+		abs, err := filepath.Abs(path)
 		if err != nil {
 			return err
 		}
-		db.SetDB(db.DB)
-
-		return nil
+		c.configFile = abs
+		c.configDir = filepath.Dir(abs)
+		return c.decode()
 	}
 }
 
-// func createFileIfNotExists(filename string, contents []byte) error {
-// 	// Check if file exists
-// 	_, err := os.Stat(filename)
-// 	if os.IsNotExist(err) {
-// 		// Create directory if it doesn't exist
-// 		dir := filepath.Dir(filename)
-// 		if err := os.MkdirAll(dir, 0755); err != nil {
-// 			return fmt.Errorf("failed to create directory: %w", err)
-// 		}
+// AgentDefaultOpts loads agent.hcl from the user config directory, writing
+// the default config there on first run.
+func AgentDefaultOpts() func(*AgentConfig) error {
+	return func(c *AgentConfig) error {
+		dir, err := UserDir()
+		if err != nil {
+			return err
+		}
+		c.configDir = dir
+		c.configFile = filepath.Join(dir, AGENT_CONFIG_FILE)
+		if err := createFileIfNotExists(c.configFile, DefaultAgentConfig); err != nil {
+			return fmt.Errorf("error creating config file: %w", err)
+		}
+		return c.decode()
+	}
+}
 
-// 		// Write default config to file
-// 		if err := os.WriteFile(filename, contents, 0644); err != nil {
-// 			return fmt.Errorf("failed to create file: %w", err)
-// 		}
+func (c *AgentConfig) decode() error {
+	if err := hclsimple.DecodeFile(c.configFile, CtxFunctions, c); err != nil {
+		return fmt.Errorf("error parsing config file: %w", err)
+	}
+	return nil
+}
 
-// 		fmt.Printf("Created file: %s\n", filename)
+// Dir is the directory holding the agent's data.
+func (c *AgentConfig) Dir() string {
+	if c.Data == "" {
+		return c.configDir
+	}
+	if filepath.IsAbs(c.Data) {
+		return c.Data
+	}
+	return filepath.Join(c.configDir, c.Data)
+}
 
-// 	} else if err != nil {
-// 		return fmt.Errorf("error checking file: %w", err)
-// 	}
+// DatabaseFile is the path of the agent's SQLite database.
+func (c *AgentConfig) DatabaseFile() string {
+	return filepath.Join(c.Dir(), AGENT_DB_FILE)
+}
 
-// 	return nil
-// }
-
-// func (c *AgentConfig) Load() (err error) {
-// 	// Create config file if it doesn't exist
-// 	if c.configFile == "" {
-// 		c.configFile = filepath.Join(c.configDir, AGENT_CONFIG_FILE)
-// 		if err := createFileIfNotExists(c.configFile, DefaultAgentConfig); err != nil {
-// 			return fmt.Errorf("error creating config file: %w", err)
-// 		}
-// 	}
-
-// 	if err = hclsimple.DecodeFile(c.configFile, CtxFunctions, c); err != nil {
-// 		return fmt.Errorf("error parsing config file: %w", err)
-// 	}
-
-// 	return
-// }
-
-// func (c *AgentConfig) LoadDatabase() (err error) {
-// 	log.Info().Msg("setting up database")
-
-// 	dbFile := filepath.Join(c.configDir, "agent.db")
-// 	if err := createFileIfNotExists(dbFile, DefaultAgentSqlite); err != nil {
-// 		return fmt.Errorf("error creating database file: %w", err)
-// 	}
-
-// 	log.Info().Str("file", dbFile).Msg("using existing SQLite database")
-// 	db.DB, err = gorm.Open(sqlite.Open(dbFile), &gorm.Config{})
-// 	if err != nil {
-// 		return err
-// 	}
-// 	db.SetDB(db.DB)
-
-// 	return
-// }
+// UserDir is the default hxe config directory, e.g. ~/.config/hxe.
+func UserDir() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", fmt.Errorf("error getting user config directory: %w", err)
+	}
+	return filepath.Join(dir, CONFIG_DIR), nil
+}

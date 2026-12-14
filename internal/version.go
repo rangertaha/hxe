@@ -21,12 +21,48 @@ Copyright © 2025 Rangertaha <rangertaha@gmail.com>
 */
 package internal
 
-import "fmt"
+import (
+	"fmt"
+	"regexp"
+	"runtime/debug"
+)
 
 const NAME = "hxe"
-const VERSION = "0.0.1"
-const COMPILED = "2025-06-27"
-const COMMIT = "35a7441"
+
+// Release builds set these with -ldflags "-X". Other builds fall back to
+// the commit and time Go records from the git checkout.
+var (
+	VERSION  = "0.2.0-dev"
+	COMMIT   = ""
+	COMPILED = ""
+)
+
+// semver matches the version format NATS services require.
+var semver = regexp.MustCompile(`^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
+
+// SemVer is VERSION if it is a valid semantic version, else "0.0.0-dev".
+func SemVer() string {
+	if semver.MatchString(VERSION) {
+		return VERSION
+	}
+	return "0.0.0-dev"
+}
+
+func init() {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return
+	}
+	for _, s := range info.Settings {
+		switch {
+		case s.Key == "vcs.revision" && COMMIT == "":
+			COMMIT = s.Value[:min(7, len(s.Value))]
+		case s.Key == "vcs.time" && COMPILED == "":
+			COMPILED = s.Value[:min(10, len(s.Value))]
+		}
+	}
+}
+
 const BANNER = `   
   _   _          
  | | | |_  _____ 

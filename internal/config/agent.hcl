@@ -1,21 +1,22 @@
-// Hxe Configuration
-//
+// Hxe server configuration
 
-// Hxe API Server
+// Messaging (NATS) listener used by the CLI, the TUI and the MCP server.
+// It listens on localhost only; set host = "0.0.0.0" together with
+// username/password or token to allow remote clients.
 server "hxe" {
-  host = "0.0.0.0"
-  port = 3143
-} 
-service "programs" {
-  directory = "programs"
+  host    = "127.0.0.1"
+  port    = 3143
+  metrics = "127.0.0.1:9143" // Prometheus /metrics, "off" to disable
 }
 
-// Timeseries Database: (Optional) Timeseries database client connection
-// A timeseries database used to store historical metrics
-// By default, InfluxDB is used. In the future, other options may be supported
-# service "metrics" {
-#   name = "influxdb"
-#   url = "http://localhost:8086"
-#   token = "influxdb"
-# }
+service "programs" {
+  directory = "programs"
 
+  // Programs keep running when the server stops or crashes, and the next
+  // server reattaches to them. Set to true to stop them with the server.
+  stop_on_exit = false
+
+  // How often running programs' metrics are published on
+  // hxe.program.<id>.metrics. "0" turns it off.
+  metrics_interval = "5s"
+}

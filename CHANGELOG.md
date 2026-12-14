@@ -1,59 +1,64 @@
-# CHANGELOG
+# Changelog
 
-All notable changes to this project will be documented in this file.
+All notable changes to this project are documented in this file. The format is based on
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses
+[Semantic Versioning](https://semver.org/).
 
-## [Unreleased] - 2025-01-27
-
-### Added
-- **JWT Authentication System**
-  - JWT middleware for Echo v4 with authentication endpoints
-  - Default credentials: username `admin`, password `password`
-  - Token expiration and automatic refresh capabilities
-  - CORS support for cross-origin requests
-
-- **Enhanced HXE Client Library**
-  - Complete Go client library with JWT authentication support
-  - Beautiful table formatting using `go-pretty/v6` library
-  - Multi-operation support (MultiStart, MultiStop, MultiDelete, etc.)
-  - Cross-platform user/group detection
-
-- **Program Management Features**
-  - Full CRUD operations and runtime operations (Start, Stop, Restart, etc.)
-  - Advanced operations: Shell, Tail, Run
-  - Status monitoring and schema-driven table display
-
-- **API Server & Database**
-  - RESTful API endpoints with JWT protection
-  - SQLite database with GORM integration
-  - Service layer architecture with proper error handling
-
-- **Documentation**
-  - Comprehensive README for client library
-  - API reference with code examples
+## [Unreleased]
 
 ### Changed
-- **API Structure**: Refactored handlers and service methods for better type safety
-- **Client Interface**: Standardized method signatures and enhanced table formatting
-- **Authentication Flow**: Simplified client creation with automatic token management
+
+- Breaking: the server and the default client profile use `127.0.0.1` instead of `0.0.0.0`.
+  Set `host` in `agent.hcl` to reach the server from other machines.
+- Breaking: a relative `pwd` in a program file is relative to the file, and the server rejects
+  a relative `pwd` sent directly.
+- Breaking: Go 1.26 or later is needed to build. SQLite is now pure Go
+  ([ncruces/go-sqlite3](https://github.com/ncruces/go-sqlite3)), so cgo and a C compiler are no
+  longer needed.
+- Each program runs under its own supervisor process (a shim), so programs keep running when the
+  server stops or crashes. The server reattaches to them when it starts.
+- Program names are unique. `create` returns an error for a name that exists.
+- Logs go to stderr at info level, without color codes when stderr isn't a terminal.
+- Default config files are created with mode 0600.
+- The version is set at build time (`make build`, GoReleaser) instead of by editing
+  `internal/version.go`.
+
+### Added
+
+- `hxe program logs` (`-f` to follow), `send` (stdin), `events` and `stats`.
+- `hxe tui`, a terminal UI with live metrics, logs, and start/stop/restart/delete/stdin controls.
+- `hxe mcp`, an MCP server with the same operations as `hxe program`.
+- CPU, memory, uptime, restarts and output size per program, published every
+  `metrics_interval`, and a Prometheus `/metrics` endpoint (`server.metrics`).
+- `retries`, `preExec` and `postExec` are run by the shim. Output is kept in memory and appended
+  to `programs/logs/<name>.log`.
+- NATS authentication with `username`/`password` or `token`.
+- `data` in `agent.hcl` sets where the database and program data are kept.
+- `.deb` and `.rpm` packages with a systemd service, and a Docker image on Docker Hub.
+- Docs site, CI, CodeQL, Dependabot, and GoReleaser releases.
 
 ### Fixed
-- **Type Safety**: Fixed return value mismatches and function signatures
-- **API Endpoints**: Corrected HTTP methods and parameter handling
-- **Client Methods**: Fixed HTTP client integration and response parsing
-- **Database**: Resolved GORM relationships and migration issues
 
-### Technical Improvements
-- **Code Quality**: Enhanced error handling and code organization
-- **Performance**: Optimized database queries and HTTP client operations
-- **Security**: Implemented proper JWT validation and CORS configuration
+- `start`, `stop` and `restart` only changed `autostart`. They now run and stop the process.
+- A failed server start panicked instead of returning its error, and left the database and NATS
+  server open.
+- Errors and warnings were never logged unless `--debug` was given.
+- Importing the config package created `test.db` in the working directory.
+- `--timeout` was read as a bool, and client flags reset the profile's host and port.
+- `path` in a program was accepted but did nothing. It's now searched before the rest of `PATH`.
 
----
+### Removed
+
+- The Echo REST API, JWT login and the desktop app, which the NATS server replaced. The docs that
+  described them are rewritten.
 
 ## [0.1.0] - 2025-06-20
+
 ### Added
+
 - Initial project structure
 - Basic program management functionality
 - Database models and migrations
 - API server foundation
 
----
+[Unreleased]: https://github.com/rangertaha/hxe/compare/7262d73...HEAD
