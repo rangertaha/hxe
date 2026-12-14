@@ -46,8 +46,11 @@ vuln: ## Check dependencies for known vulnerabilities
 
 check: lint race cover vuln ## Run everything CI runs
 
-docs: ## Build the docs site to build/docs
-	mdbook build docs -d ../$(BDIR)/docs
+SPHINXBUILD ?= sphinx-build
+
+docs: ## Build the docs site to build/docs (pip install -r docs/requirements.txt)
+	rm -rf $(BDIR)/docs
+	$(SPHINXBUILD) -W --keep-going -q -b html docs $(BDIR)/docs
 
 clean: ## Remove build output
 	rm -rf $(BDIR) dist

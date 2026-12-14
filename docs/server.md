@@ -1,5 +1,15 @@
 # Server
 
+```mermaid
+flowchart LR
+  conf["agent.hcl"] --> server["hxe server"]
+  server --> db[("agent.db<br/>definitions")]
+  server --> run["programs/run/&lt;id&gt;/<br/>shim state, socket"]
+  server --> logs["programs/logs/&lt;name&gt;.log"]
+  server -->|"port 3143"| nats["NATS clients"]
+  server -->|"port 9143"| metrics["/metrics"]
+```
+
 ```bash
 hxe server                          # uses ~/.config/hxe/agent.hcl
 hxe server --config /path/agent.hcl

@@ -1,0 +1,9 @@
+/* Screenshots get a little room and a border. */
+article img {
+  margin: 0.5rem 0 1rem;
+  border-radius: 6px;
+}
+.mermaid {
+  text-align: center;
+  margin: 1rem 0 1.5rem;
+}

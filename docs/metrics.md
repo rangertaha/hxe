@@ -1,5 +1,13 @@
 # Metrics
 
+```mermaid
+flowchart LR
+  p["program"] -->|/proc| shim["shim<br/>samples CPU, memory"]
+  shim -->|status push| server["hxe server"]
+  server -->|"/metrics"| prom["Prometheus"]
+  server -->|"hxe.&lt;node&gt;.program.&lt;id&gt;.metrics"| tui["hxe tui, NATS clients"]
+```
+
 ## Prometheus
 
 The server serves Prometheus metrics on `server.metrics` (`127.0.0.1:9143` in the default config;

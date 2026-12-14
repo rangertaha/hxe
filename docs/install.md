@@ -1,5 +1,13 @@
 # Installation
 
+```mermaid
+flowchart LR
+  rel["GitHub release"] --> tar["tar.gz binary"]
+  rel --> pkg[".deb / .rpm<br/>systemd service"]
+  hub["Docker Hub"] --> img["container image"]
+  src["go install / make build"] --> bin["binary"]
+```
+
 hxe is a single static binary for Linux and macOS (amd64 and arm64). It doesn't need cgo or a
 C compiler.
 

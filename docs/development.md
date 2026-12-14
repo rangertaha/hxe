@@ -1,8 +1,16 @@
 # Development
 
+```mermaid
+flowchart LR
+  pr["pull request"] --> ci["CI: lint, tests on Go 1.26 and 1.27,<br/>govulncheck, cross builds, image"]
+  tag["tag v*.*.*"] --> rel["release: goreleaser<br/>binaries, deb, rpm"]
+  tag --> img["Docker Hub image"]
+  tag --> docs["this site"]
+```
+
 Needs [Go](https://go.dev/doc/install) 1.26 or later. The linters and docs use
 [golangci-lint](https://golangci-lint.run/), [govulncheck](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck)
-and [mdBook](https://rust-lang.github.io/mdBook/).
+and [Sphinx](https://www.sphinx-doc.org/) (`pip install -r docs/requirements.txt`).
 
 ```bash
 make build    # build/hxe

@@ -1,5 +1,18 @@
 # Cluster
 
+```mermaid
+flowchart LR
+  cli["hxe program list --all"] -->|connected to| n1
+  subgraph cluster["NATS routes, port 6222"]
+    n1["hxe server<br/>web-1"] <--> n2["hxe server<br/>web-2"]
+    n2 <--> n3["hxe server<br/>web-3"]
+    n1 <--> n3
+  end
+  n1 --- p1["programs on web-1"]
+  n2 --- p2["programs on web-2"]
+  n3 --- p3["programs on web-3"]
+```
+
 hxe servers on several machines can be joined into a cluster. Each server still runs its own
 programs, with its own database, and any client connected to one of them can manage the programs
 on all of them.
@@ -33,6 +46,10 @@ server in `routes` is simplest, but one route to any member is enough to join.
 ## Using it
 
 The client connects to one server, and commands act on that server's node unless told otherwise.
+
+![hxe nodes](images/nodes.png)
+
+![hxe program list --all](images/list-all.png)
 
 ```bash
 hxe nodes                          # the servers in the cluster

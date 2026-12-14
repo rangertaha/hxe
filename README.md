@@ -18,10 +18,11 @@ lived tasks. It's inspired by [Supervisord](http://supervisord.org/), [PM2](http
 * Live CPU, memory and uptime per program, and a Prometheus `/metrics` endpoint
 * `hxe tui`, a terminal UI with live metrics, logs and controls
 * `hxe mcp`, an MCP server so AI agents can manage programs like the CLI does
+* Cluster mode: join servers on several machines and manage all their programs from any of them
 
 The server embeds [NATS](https://nats.io/). The CLI, `hxe tui` and `hxe mcp` all talk to it over NATS.
 
-![hxe tui](docs/src/images/tui.png)
+![hxe tui](docs/images/tui.png)
 
 ## Requirements
 
@@ -89,10 +90,25 @@ hxe program events          # state changes as they happen
 hxe program stats           # request counts and latency
 ```
 
-Open the terminal UI
+Open the terminal UI. It shows each program's state and metrics, and the selected program's
+logs. `i` sends a line to its stdin, `s`, `x` and `r` start, stop and restart it, and `?` lists
+the keys.
 
 ```bash
 hxe tui
+```
+
+| Sending input | A failing program's logs |
+|---|---|
+| ![hxe tui sending input](docs/images/tui-input.png) | ![hxe tui showing a failing program](docs/images/tui-failed.png) |
+
+Join servers on several machines into a cluster (see [Cluster](https://rangertaha.github.io/hxe/cluster.html)),
+then manage any of them from one
+
+```bash
+hxe nodes
+hxe program list --all
+hxe program start web-2:api
 ```
 
 Let an AI agent manage programs over MCP, for example with Claude Code

@@ -1,19 +1,38 @@
 # How it works
 
+```mermaid
+flowchart TB
+  clients["hxe program / hxe tui / hxe mcp"] -->|NATS| nats
+  subgraph server["hxe server"]
+    nats["embedded NATS server"] --- svc["programs service"]
+    svc --- db[("SQLite")]
+    svc --- runner["runner"]
+  end
+  runner -->|unix socket| shim1["hxe shim (setsid)"] --> prog1["program"]
+  runner -->|unix socket| shim2["hxe shim (setsid)"] --> prog2["program"]
 ```
- hxe program / hxe tui / hxe mcp
-              │  NATS
-              ▼
- ┌─────────── hxe server ───────────┐
- │ embedded NATS server             │
- │ programs service ── SQLite       │
- │ runner                           │
- └──────┬───────────────────┬───────┘
-        │ unix socket       │ unix socket
-        ▼                   ▼
-   hxe shim (setsid)    hxe shim (setsid)
-        │                   │
-     program             program
+
+Starting a program, and reattaching after the server restarts:
+
+```mermaid
+sequenceDiagram
+  participant C as hxe program
+  participant S as hxe server
+  participant H as shim
+  participant P as program
+  C->>S: hxe.<node>.program.start
+  S->>H: launch (HXE_SHIM=run/<id>, setsid)
+  H->>P: /bin/sh -c exec
+  H-->>S: state running, pid
+  S-->>C: running
+  P-->>H: stdout / stderr
+  H-->>S: output lines
+  S-->>C: hxe.<node>.program.<id>.output
+  Note over S: server stops or crashes
+  P-->>H: keeps running, output buffered
+  Note over S: server starts again
+  S->>H: reads state.json, connects to the socket
+  H-->>S: replays missed output
 ```
 
 ## Shims

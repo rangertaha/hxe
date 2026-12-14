@@ -12,6 +12,8 @@ All notable changes to this project are documented in this file. The format is b
   Set `host` in `agent.hcl` to reach the server from other machines.
 - Breaking: a relative `pwd` in a program file is relative to the file, and the server rejects
   a relative `pwd` sent directly.
+- Breaking: the server's NATS subjects start with its node name, `hxe.<node>.program.*`, for
+  requests as well as streams.
 - Breaking: Go 1.26 or later is needed to build. SQLite is now pure Go
   ([ncruces/go-sqlite3](https://github.com/ncruces/go-sqlite3)), so cgo and a C compiler are no
   longer needed.
@@ -33,6 +35,8 @@ All notable changes to this project are documented in this file. The format is b
 - `retries`, `preExec` and `postExec` are run by the shim. Output is kept in memory and appended
   to `programs/logs/<name>.log`.
 - NATS authentication with `username`/`password` or `token`.
+- Cluster mode: a `cluster` block joins servers with NATS routes. `hxe nodes`, `list --all`,
+  `--node` and `node:name` refs manage programs on any of them, and so do the MCP tools.
 - `data` in `agent.hcl` sets where the database and program data are kept.
 - `.deb` and `.rpm` packages with a systemd service, and a Docker image on Docker Hub.
 - Docs site, CI, CodeQL, Dependabot, and GoReleaser releases.

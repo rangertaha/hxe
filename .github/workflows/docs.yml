@@ -20,11 +20,17 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: peaceiris/actions-mdbook@ee69d230fe19748b7abf22df32acaa93833fad08 # v2.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          mdbook-version: latest
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: docs/requirements.txt
       - name: Build
-        run: make docs
+        run: |
+          pip install -r docs/requirements.txt
+          make docs
+        env:
+          HXE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
       # The README's coverage badge reads this file.
       - name: Coverage badge
         run: |

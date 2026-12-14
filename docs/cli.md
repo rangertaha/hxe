@@ -1,5 +1,12 @@
 # CLI
 
+```mermaid
+flowchart LR
+  conf["client.hcl profile<br/>or flags"] --> cli["hxe program / hxe nodes"]
+  cli -->|"NATS request"| server["hxe server<br/>(the node connected to,<br/>or --node / node:name)"]
+  server -->|"streams: logs -f, events"| cli
+```
+
 ```
 hxe server            Start the server
 hxe program (p, prog) Manage programs

@@ -1,5 +1,19 @@
 # Programs
 
+```mermaid
+stateDiagram-v2
+  [*] --> stopped: create
+  stopped --> starting: start
+  starting --> running: preExec ok, process up
+  starting --> failed: preExec failed
+  running --> exited: exit 0
+  running --> starting: exit non-zero, retries left
+  running --> failed: exit non-zero, no retries left
+  running --> stopped: stop
+  exited --> starting: start
+  failed --> starting: start
+```
+
 Programs are defined in HCL files and loaded into the server's database with
 `hxe program create <file>`. `hxe program update <file>` updates them by name. A file can hold
 any number of `program` blocks.
