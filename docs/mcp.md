@@ -1,4 +1,4 @@
-# MCP server
+# 13. AI agents with MCP
 
 ```mermaid
 sequenceDiagram

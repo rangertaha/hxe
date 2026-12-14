@@ -1,4 +1,4 @@
-# Server
+# 7. Server configuration
 
 ```mermaid
 flowchart LR
@@ -69,23 +69,10 @@ programs/run/<id>/        state of each program's shim
 
 `programs/run/<id>` holds `spec.json` (what the shim runs), `state.json` (its last state),
 `output.json` (recent output, saved when it finishes), `shim.log` and the shim's socket. See
-[How it works](architecture.md).
+[The shim](shim.md).
 
-## Running it as a service
+## Where to next
 
-The `.deb` and `.rpm` packages install a systemd service that runs as the `hxe` user, with its
-config in `/etc/hxe/agent.hcl` and its data in `/var/lib/hxe`.
-
-```bash
-sudo systemctl enable --now hxe
-hxe program list
-```
-
-Stopping or restarting the service leaves the programs running (`KillMode=process`), and the
-server reattaches when it starts again. Programs run as the `hxe` user.
-
-## Stopping the server
-
-`Ctrl-C` or `SIGTERM` stops the server. Programs keep running unless `stop_on_exit = true`.
-When the server starts again it reattaches to them, with their output and stdin intact.
-Programs that finished while it was down show their exit state and last output.
+* [Running as a service](service.md) sets the server up under systemd or Docker.
+* [Security](security.md) covers logins and what to expose.
+* [Configuration reference](reference.md) lists every setting in one place.

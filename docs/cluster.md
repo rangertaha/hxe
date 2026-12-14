@@ -1,4 +1,4 @@
-# Cluster
+# 12. Clusters
 
 ```mermaid
 flowchart LR
@@ -16,6 +16,12 @@ flowchart LR
 hxe servers on several machines can be joined into a cluster. Each server still runs its own
 programs, with its own database, and any client connected to one of them can manage the programs
 on all of them.
+
+```{raw} html
+<video class="hxe-video" controls muted loop playsinline preload="metadata"
+  poster="_static/videos/cluster.jpg" src="_static/videos/cluster.mp4"></video>
+<p class="hxe-caption">Three servers: hxe nodes, list --all, a program on n3 driven from n1, and hxe tui's servers pane.</p>
+```
 
 ## Setup
 
@@ -73,10 +79,18 @@ hxe program events --all           # state changes from every node
 answers discovery but not the list within the timeout is reported as an error after the
 programs of the others.
 
+## In the terminal UI
+
+`hxe tui` shows a servers pane when it sees more than one server. The overview lists every
+program with a `SERVER` column; moving onto a server shows only its programs. See
+[The terminal UI](tui.md#clusters).
+
+![hxe tui in a cluster](images/tui-cluster.png)
+
 ## How it works
 
 Each server registers its endpoints and streams under its node name, `hxe.<node>.program.*`
-(see [How it works](architecture.md#requests)), so a request for a node always reaches that
+(see [The NATS API](api.md)), so a request for a node always reaches that
 server wherever the client is connected. The NATS server name is the node name, which is how a
 client knows the node it's connected to. `hxe nodes` sends a `$SRV.PING.programs` and collects
 the replies, each of which has the node name in its metadata.

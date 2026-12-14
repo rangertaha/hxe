@@ -1,103 +1,134 @@
-# How it works
+# 15. Architecture overview
 
 ```mermaid
 flowchart TB
-  clients["hxe program / hxe tui / hxe mcp"] -->|NATS| nats
-  subgraph server["hxe server"]
-    nats["embedded NATS server"] --- svc["programs service"]
-    svc --- db[("SQLite")]
-    svc --- runner["runner"]
+  subgraph clients["clients"]
+    cli["hxe program / hxe nodes"]
+    tui["hxe tui"]
+    mcp["hxe mcp"]
+    own["your code"]
   end
-  runner -->|unix socket| shim1["hxe shim (setsid)"] --> prog1["program"]
-  runner -->|unix socket| shim2["hxe shim (setsid)"] --> prog2["program"]
+  subgraph server["hxe server (one process)"]
+    nats["embedded NATS server<br/>port 3143"]
+    svc["programs service<br/>(NATS micro)"]
+    store[("SQLite<br/>agent.db")]
+    runner["runner"]
+    prom["/metrics<br/>port 9143"]
+    nats --- svc
+    svc --- store
+    svc --- runner
+    svc --- prom
+  end
+  clients -->|"requests, subscriptions"| nats
+  runner -->|"unix socket"| shim1["shim"] --> p1["program"]
+  runner -->|"unix socket"| shim2["shim"] --> p2["program"]
+  nats <-.->|"routes, port 6222"| peers["other hxe servers"]
 ```
 
-Starting a program, and reattaching after the server restarts:
+hxe is one Go binary. Run as `hxe server` it is the server; run as `hxe program`, `hxe tui` or
+`hxe mcp` it is a client; and started by the server with `HXE_SHIM` set, it is a shim. This
+chapter shows how those pieces fit. [The shim](shim.md) goes into the shim in detail.
+
+## The server
+
+The server is a single process with four parts:
+
+* An embedded [NATS](https://nats.io/) server. It is the only way in: every client, including the
+  CLI, talks NATS to it. In a cluster it also routes to the other servers.
+* The programs service, a [NATS micro](https://pkg.go.dev/github.com/nats-io/nats.go/micro)
+  service. It answers the `hxe.<node>.program.*` requests (see [The NATS API](api.md)) and
+  publishes output, metrics and state changes.
+* The store, a SQLite database with the program definitions, accessed through GORM with a
+  SQLite driver that doesn't need cgo, so the binary builds without a C compiler.
+* The runner, which starts a shim for each program and follows it: state, output and metrics come
+  in from the shim and go out on NATS.
+
+It also serves Prometheus metrics over HTTP. See [Monitoring](metrics.md).
+
+## A request, end to end
 
 ```mermaid
 sequenceDiagram
-  participant C as hxe program
-  participant S as hxe server
+  participant C as hxe program start web
+  participant N as NATS
+  participant S as programs service
+  participant D as SQLite
+  participant R as runner
   participant H as shim
-  participant P as program
-  C->>S: hxe.<node>.program.start
-  S->>H: launch (HXE_SHIM=run/<id>, setsid)
-  H->>P: /bin/sh -c exec
-  H-->>S: state running, pid
-  S-->>C: running
-  P-->>H: stdout / stderr
-  H-->>S: output lines
-  S-->>C: hxe.<node>.program.<id>.output
-  Note over S: server stops or crashes
-  P-->>H: keeps running, output buffered
-  Note over S: server starts again
-  S->>H: reads state.json, connects to the socket
-  H-->>S: replays missed output
+  C->>N: request hxe.web-1.program.start {"program":{"name":"web"}}
+  N->>S: deliver
+  S->>D: load "web"
+  S->>R: start
+  R->>H: launch hxe (HXE_SHIM=programs/run/1, new session)
+  H->>H: preExec, start program
+  H-->>R: state running, pid
+  R-->>S: running
+  S-->>N: reply {status 200, programs: [web]}
+  N-->>C: reply
+  S--)N: publish hxe.web-1.program.1.events
 ```
 
-## Shims
+The client finds the subject from the node it's connected to: each hxe server's NATS server
+name is its node name, and the client library reports it on connect.
 
-The server doesn't run programs itself. For each program it starts a small supervisor, the
-shim: the same `hxe` binary, started with `HXE_SHIM` set to the program's state directory
-(`programs/run/<id>`). The shim runs in its own session, so it isn't killed when the server stops
-or crashes.
+## Where state lives
 
-The shim owns the program: it runs preExec, starts the program in its own process group, holds
-its stdin, reads its stdout and stderr into a buffer and the log file, collects its metrics,
-restarts it per `retries` and runs postExec. It records its state in `state.json` on every
-change, and its buffered output in `output.json` when it finishes.
-
-The server talks to each shim over a unix socket in the state directory, with newline-delimited
-JSON: one request per connection (`status`, `stop`, `input`, `tail`, or `subscribe` for a stream
-of output, state and metrics). If the state directory's path is too long for a socket address,
-the socket goes in a private directory under the system temp directory instead.
-
-When the server starts it reads each program's `state.json` and connects to the shims that are
-still running. They replay the output it missed and carry on streaming, and stdin keeps working.
-Programs that finished while it was down get their final state and output from the files.
-
-## Requests
-
-The programs service is a [NATS micro](https://pkg.go.dev/github.com/nats-io/nats.go/micro)
-service named `programs`. Its subjects start with the server's node name (`node` in
-`agent.hcl`, by default the host name), which is also its NATS server name. Requests are JSON:
-
-| Subject | Request |
-|---------|---------|
-| `hxe.<node>.program.list` | |
-| `hxe.<node>.program.get` | `{"program": {"id": 1}}` or `{"program": {"name": "web"}}` |
-| `hxe.<node>.program.create`, `.update` | `{"program": {...}}` |
-| `hxe.<node>.program.delete`, `.start`, `.stop`, `.restart` | `{"program": ref}` |
-| `hxe.<node>.program.input` | `{"program": ref, "input": "text\n"}` |
-| `hxe.<node>.program.tail` | `{"program": ref, "lines": 50, "after": 0}` |
-| `hxe.<node>.program.stats` | |
-
-Every response has a `status` with an HTTP-style `code` and a `message`, for example
-`{"status": {"code": 409, "message": "program is already running"}}` (404 not found, 409
-already running, and so on). A request that isn't valid JSON gets a 400 in the
-`Nats-Service-Error-Code` header instead.
-
-```bash
-nats req hxe.web-1.program.list '{}' -s nats://127.0.0.1:3143
+```mermaid
+flowchart LR
+  def["definitions<br/>(exec, env, retries, ...)"] --> db[("agent.db")]
+  run["runtime state<br/>(pid, state, restarts)"] --> state["programs/run/&lt;id&gt;/state.json"]
+  out["recent output"] --> mem["shim memory<br/>1000 lines"]
+  out --> outjson["output.json<br/>when the shim ends"]
+  out --> log["programs/logs/&lt;name&gt;.log"]
 ```
 
-## NATS subjects
+Definitions are in the database. Everything about a running program belongs to its shim, which
+writes it to files in the program's run directory. The server keeps a copy in memory, built
+from the shims, and answers `list` and `get` from it without asking the shims. That split is
+what lets a server restart without disturbing programs: nothing a program needs lives only in
+the server.
 
-The server also publishes, for each program ID:
+## Streams
 
-| Subject | Payload |
-|---------|---------|
-| `hxe.<node>.program.<id>.output` | output lines, batched: `[{"seq", "time", "stream", "text"}]` |
-| `hxe.<node>.program.<id>.metrics` | the program with its current metrics, every `metrics_interval` |
-| `hxe.<node>.program.<id>.events` | state changes |
+Output, metrics and state changes all flow the same way: program to shim, shim to server over
+the unix socket, server to NATS subjects. Shims push status and metrics only while the server is
+subscribed, and output is batched, so a busy program costs one NATS message per batch rather
+than per line. Clients subscribe to the subjects they need: the TUI to every program's metrics
+and events and one program's output, `logs -f` to one program's output.
 
-Subscribe with `*` for all programs, or all nodes:
+## Clusters
 
-```bash
-nats sub 'hxe.*.program.*.events' -s nats://127.0.0.1:3143
+Servers join with NATS routes, so a message published on one server reaches subscribers on all
+of them. Each server registers its endpoints under its own node name, which makes
+`hxe.web-2.program.start` reach web-2 wherever the client is connected. Each server still has
+its own database and runs only its own programs; nothing is replicated. See
+[Clusters](cluster.md).
+
+## Choices
+
+NATS. Request and reply, streams, discovery and clustering come from one embedded library, with
+clients for most languages, so hxe doesn't need its own protocol, HTTP API or service discovery.
+
+A shim per program. Programs survive the server, and a crash in one shim affects one program.
+The cost is a small extra process per running program.
+
+SQLite. One file, no daemon, and transactions for the definitions. Runtime state is in the
+shims' files instead, since it changes constantly and belongs to the shim.
+
+HCL. Program files are meant to be written by hand and kept in version control, and HCL reads
+well for that, with comments and heredocs for longer commands.
+
+## Code layout
+
 ```
-
-## Performance
-
-Shims push status and metrics only while the server is subscribed, and the server answers
-`list` and `get` from memory without touching the shims. Output is sent in batches.
+cmd/hxe/                      CLI commands
+internal/agent/               the server: NATS, database, services, /metrics
+internal/config/              agent.hcl, client.hcl and program files
+internal/services/program/    the programs service: requests, events, metrics
+  models/                     Program, requests, replies and the database store
+  runner/                     starts shims and follows them
+  client/                     typed NATS client used by the CLI, TUI and MCP server
+internal/shim/                the per-program supervisor
+internal/tui/                 hxe tui
+internal/mcpserver/           hxe mcp
+```

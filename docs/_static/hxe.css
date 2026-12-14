@@ -7,3 +7,21 @@ article img {
   text-align: center;
   margin: 1rem 0 1.5rem;
 }
+
+/* Recorded sessions. */
+video.hxe-video {
+  width: 100%;
+  margin: 0.5rem 0 0.25rem;
+  border-radius: 8px;
+  background: #0f0f14;
+}
+p.hxe-caption {
+  margin: 0 0 1.5rem;
+  font-size: 0.85em;
+  color: var(--color-foreground-secondary);
+  text-align: center;
+}
+/* Theme gallery. */
+article table img {
+  margin: 0;
+}

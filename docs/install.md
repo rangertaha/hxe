@@ -1,4 +1,4 @@
-# Installation
+# 2. Installation
 
 ```mermaid
 flowchart LR
@@ -24,7 +24,7 @@ sudo rpm -i hxe_*_linux_amd64.rpm
 sudo systemctl enable --now hxe
 ```
 
-The packages install the `hxe` systemd service; see [Running it as a service](server.md#running-it-as-a-service).
+The packages install the `hxe` systemd service; see [Running as a service](service.md).
 
 ## Docker
 

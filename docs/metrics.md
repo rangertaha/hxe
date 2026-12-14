@@ -1,4 +1,4 @@
-# Metrics
+# 11. Monitoring
 
 ```mermaid
 flowchart LR
@@ -59,7 +59,40 @@ hxe_program_state{program="ticker",state="running"} 1
 hxe_program_uptime_seconds{program="ticker"} 74.075
 ```
 
+## Queries and alerts
+
+Programs that aren't running, and how long since each started:
+
+```
+hxe_program_up == 0
+time() - hxe_program_start_time_seconds
+```
+
+CPU use as a fraction of one core, and memory:
+
+```
+rate(hxe_program_cpu_seconds_total[5m])
+hxe_program_resident_memory_bytes
+```
+
+Alert rules for a program that has failed, and one that keeps restarting:
+
+```yaml
+groups:
+  - name: hxe
+    rules:
+      - alert: HxeProgramFailed
+        expr: hxe_program_state{state="failed"} == 1
+        for: 1m
+        annotations:
+          summary: "{{ $labels.program }} failed on {{ $labels.instance }}"
+      - alert: HxeProgramRestarting
+        expr: increase(hxe_program_restarts_total[15m]) > 3
+        annotations:
+          summary: "{{ $labels.program }} restarted {{ $value }} times in 15m"
+```
+
 ## Streams
 
 Running programs publish their metrics every `metrics_interval`. They are what `hxe tui` shows,
-and any NATS client can subscribe to them. See [How it works](architecture.md#nats-subjects).
+and any NATS client can subscribe to them. See [The NATS API](api.md#streams).
