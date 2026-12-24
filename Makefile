@@ -8,7 +8,7 @@ PKG      := github.com/rangertaha/hxe/internal
 LDFLAGS  := -s -w -X $(PKG).VERSION=$(VERSION) -X $(PKG).COMMIT=$(COMMIT) -X $(PKG).COMPILED=$(DATE)
 COVERMIN := 80
 
-.PHONY: help build install test race cover lint vuln check docs clean
+.PHONY: help build install test race cover e2e lint vuln check docs clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -36,9 +36,19 @@ cover: ## Run the tests with coverage and fail under COVERMIN percent
 		END { for (b in n) { t += n[b]; if (b in hit) c += n[b] }; p = 100 * c / t; \
 		printf "coverage: %.1f%%\n", p; if (p < min) { print "coverage is under " min "%"; exit 1 } }' $(BDIR)/cover.out
 
+# Adds the coverage of the real binary (the CLI, server and shims it runs)
+# to that of the other tests.
+E2EDIR := $(CURDIR)/$(BDIR)/e2e
+e2e: ## Run the end to end tests, and show the coverage of all the tests
+	@rm -rf $(E2EDIR) && mkdir -p $(E2EDIR)/unit $(E2EDIR)/bin
+	go test -cover -coverpkg=./cmd/...,./internal/... ./cmd/... ./internal/... -args -test.gocoverdir=$(E2EDIR)/unit
+	GOCOVERDIR=$(E2EDIR)/bin go test -tags e2e -count=1 ./e2e
+	go tool covdata textfmt -i=$(E2EDIR)/unit,$(E2EDIR)/bin -o $(BDIR)/e2e.out
+	@go tool cover -func=$(BDIR)/e2e.out | awk '/^total:/ { print "coverage with e2e: " $$3 }'
+
 lint: ## Run gofmt, go vet and golangci-lint
 	@test -z "$$(gofmt -l .)" || (gofmt -l . && exit 1)
-	go vet ./...
+	go vet ./... && go vet -tags e2e ./e2e
 	golangci-lint run ./...
 
 vuln: ## Check dependencies for known vulnerabilities

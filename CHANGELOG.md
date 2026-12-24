@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- End to end tests that run the real binary, `make e2e`.
+
 ## [0.2.0] - 2026-12-14
 
 ### Changed
