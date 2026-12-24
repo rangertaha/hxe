@@ -17,6 +17,7 @@ make build    # build/hxe
 make test     # go test ./...
 make race     # with the race detector
 make cover    # coverage, fails under 80%
+make e2e      # end to end tests with the real binary, and the coverage of all the tests
 make lint     # gofmt, go vet, golangci-lint
 make vuln     # govulncheck
 make check    # everything CI runs
@@ -37,6 +38,7 @@ internal/services/program/    the programs service: requests, events, metrics
 internal/shim/                the per-program supervisor
 internal/tui/                 hxe tui
 internal/mcpserver/           hxe mcp
+e2e/                          end to end tests of the hxe binary
 examples/                     program files and sample programs
 ```
 
@@ -45,6 +47,10 @@ examples/                     program files and sample programs
 The agent, MCP and TUI tests start a real server on a random port and real shims, so they cover
 the whole path from a request to a running process. Test binaries act as the shim when
 `HXE_SHIM` is set (see `TestMain` in those packages).
+
+The tests in `e2e/` build `hxe` and run its commands against real servers: every `hxe program`
+command, `nodes`, `mcp` and `tui`, a cluster of two nodes, logins, and servers that are stopped or
+killed while programs run. They only run with `make e2e`, not in CI.
 
 ## Screenshots and videos
 
