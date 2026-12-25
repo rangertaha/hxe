@@ -1,6 +1,6 @@
 name: CI
 
-# release.yml runs this for version tags.
+# release.yml runs this for a release.
 on:
   workflow_call:
   workflow_dispatch:

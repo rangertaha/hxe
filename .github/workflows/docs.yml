@@ -1,6 +1,6 @@
 name: Docs
 
-# release.yml runs this for version tags, after CI.
+# release.yml runs this for a release, after CI.
 on:
   workflow_call:
   workflow_dispatch:
