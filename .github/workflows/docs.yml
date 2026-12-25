@@ -1,8 +1,8 @@
 name: Docs
 
+# release.yml runs this for version tags, after CI.
 on:
-  push:
-    tags: ['v*.*.*']
+  workflow_call:
   workflow_dispatch:
 
 permissions:

@@ -2,17 +2,20 @@ name: CodeQL
 
 on:
   push:
-    branches: [main]
-  pull_request:
-  schedule:
-    - cron: '23 4 * * 1'
+    tags: ['v*.*.*']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   analyze:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       security-events: write
     strategy:

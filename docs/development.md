@@ -2,11 +2,14 @@
 
 ```mermaid
 flowchart LR
-  pr["pull request"] --> ci["CI: lint, tests on Go 1.26 and 1.27,<br/>govulncheck, cross builds, image"]
-  tag["tag v*.*.*"] --> rel["release: goreleaser<br/>binaries, deb, rpm"]
-  tag --> img["Docker Hub image"]
-  tag --> docs["this site"]
+  tag["tag v*.*.*"] --> ci["CI: lint, tests on Go 1.26 and 1.27,<br/>govulncheck, cross builds, image"]
+  ci --> rel["release: goreleaser<br/>binaries, deb, rpm"]
+  ci --> img["Docker Hub image"]
+  ci --> docs["this site"]
 ```
+
+CI runs for version tags, not for pull requests, so run `make check` before pushing. It can also be
+started by hand with `gh workflow run ci.yml --ref <branch>`.
 
 Needs [Go](https://go.dev/doc/install) 1.26 or later. The linters and docs use
 [golangci-lint](https://golangci-lint.run/), [govulncheck](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck)
@@ -20,7 +23,7 @@ make cover    # coverage, fails under 80%
 make e2e      # end to end tests with the real binary, and the coverage of all the tests
 make lint     # gofmt, go vet, golangci-lint
 make vuln     # govulncheck
-make check    # everything CI runs
+make check    # lint, race tests, coverage and govulncheck
 make docs     # this site, to build/docs
 make media    # the screenshots and videos in these docs
 ```
