@@ -61,7 +61,7 @@ gh attestation verify hxe_0.2.0_linux_amd64.tar.gz -R rangertaha/hxe
 
 ## With Go
 
-Needs [Go](https://go.dev/doc/install) 1.26 or later.
+Needs [Go](https://go.dev/doc/install) 1.27 or later.
 
 ```bash
 go install github.com/rangertaha/hxe/cmd/hxe@latest

@@ -34,7 +34,7 @@ use case.
 ## Requirements
 
 * Linux or macOS. CPU and memory metrics are Linux only.
-* [Go](https://go.dev/doc/install) 1.26 or later, to build from source
+* [Go](https://go.dev/doc/install) 1.27 or later, to build from source
 
 ## Installation
 

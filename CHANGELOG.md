@@ -10,6 +10,11 @@ All notable changes to this project are documented in this file. The format is b
 
 - End to end tests that run the real binary, `make e2e`.
 
+### Changed
+
+- Breaking: Go 1.27 or later is needed to build, the NATS server needs it.
+- Updated the dependencies, with NATS server 2.15.4.
+
 ## [0.2.0] - 2026-12-14
 
 ### Changed
