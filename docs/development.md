@@ -2,7 +2,7 @@
 
 ```mermaid
 flowchart LR
-  tag["tag v*.*.*"] --> ci["CI: lint, tests on Go 1.26 and 1.27,<br/>govulncheck, cross builds, image"]
+  tag["tag v*.*.*"] --> ci["CI: lint, tests,<br/>govulncheck, cross builds, image"]
   ci --> rel["release: goreleaser<br/>binaries, deb, rpm"]
   ci --> img["Docker Hub image"]
   ci --> docs["this site"]
@@ -11,7 +11,7 @@ flowchart LR
 CI runs for version tags, not for pull requests, so run `make check` before pushing. It can also be
 started by hand with `gh workflow run ci.yml --ref <branch>`.
 
-Needs [Go](https://go.dev/doc/install) 1.26 or later. The linters and docs use
+Needs [Go](https://go.dev/doc/install) 1.27 or later. The linters and docs use
 [golangci-lint](https://golangci-lint.run/), [govulncheck](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck)
 and [Sphinx](https://www.sphinx-doc.org/) (`pip install -r docs/requirements.txt`).
 
