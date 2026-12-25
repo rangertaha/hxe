@@ -8,8 +8,7 @@ flowchart LR
   ci --> docs["this site"]
 ```
 
-CI runs for version tags, not for pull requests, so run `make check` before pushing. It can also be
-started by hand with `gh workflow run ci.yml --ref <branch>`.
+CI only runs when it is started by hand, so run `make check` before pushing. Start it with `gh workflow run ci.yml --ref <branch>`.
 
 Needs [Go](https://go.dev/doc/install) 1.27 or later. The linters and docs use
 [golangci-lint](https://golangci-lint.run/), [govulncheck](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck)
@@ -86,7 +85,7 @@ python3 docs/media/record.py docs/media/tapes/tui.tape   # one
 
 ## Releases
 
-Pushing a `vX.Y.Z` tag runs GoReleaser: Linux and macOS archives, `.deb` and `.rpm` packages,
+Push a `vX.Y.Z` tag, then run `gh workflow run release.yml --ref vX.Y.Z`. It runs CI and then GoReleaser: Linux and macOS archives, `.deb` and `.rpm` packages,
 checksums, an SBOM for each archive and signed build provenance for every file, with the
-matching `CHANGELOG.md` section as the release notes. The same tag pushes the Docker image to
+matching `CHANGELOG.md` section as the release notes. The same run pushes the Docker image to
 Docker Hub and publishes the docs site to GitHub Pages.
