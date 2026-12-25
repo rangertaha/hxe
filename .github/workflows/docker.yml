@@ -1,8 +1,11 @@
 name: docker
 
+# release.yml runs this for version tags, after CI.
 on:
-  push:
-    tags: ['v*.*.*']
+  workflow_call:
+    secrets:
+      DOCKERHUB_TOKEN:
+        required: true
   workflow_dispatch:
 
 permissions:

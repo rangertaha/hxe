@@ -9,7 +9,7 @@ You need Go 1.26 or later, plus [golangci-lint](https://golangci-lint.run/) and
 vulnerability checks. See the [development docs](https://rangertaha.github.io/hxe/development.html)
 for the layout of the code.
 
-Run the same checks CI runs before opening a pull request:
+CI only runs for releases, so run the checks before opening a pull request:
 
 ```sh
 make check

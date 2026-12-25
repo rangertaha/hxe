@@ -1,8 +1,8 @@
 # HXE
 
-[![CI](https://github.com/rangertaha/hxe/actions/workflows/ci.yml/badge.svg)](https://github.com/rangertaha/hxe/actions/workflows/ci.yml)
+[![CI](https://github.com/rangertaha/hxe/actions/workflows/release.yml/badge.svg)](https://github.com/rangertaha/hxe/actions/workflows/release.yml)
 [![CodeQL](https://github.com/rangertaha/hxe/actions/workflows/codeql.yml/badge.svg)](https://github.com/rangertaha/hxe/actions/workflows/codeql.yml)
-[![Coverage](https://img.shields.io/endpoint?url=https://rangertaha.github.io/hxe/coverage.json)](https://github.com/rangertaha/hxe/actions/workflows/docs.yml)
+[![Coverage](https://img.shields.io/endpoint?url=https://rangertaha.github.io/hxe/coverage.json)](https://github.com/rangertaha/hxe/actions/workflows/release.yml)
 [![Release](https://img.shields.io/github/v/release/rangertaha/hxe?sort=semver)](https://github.com/rangertaha/hxe/releases)
 [![Docker](https://img.shields.io/docker/v/rangertaha/hxe?sort=semver&label=docker)](https://hub.docker.com/r/rangertaha/hxe)
 [![Go Reference](https://pkg.go.dev/badge/github.com/rangertaha/hxe.svg)](https://pkg.go.dev/github.com/rangertaha/hxe)
